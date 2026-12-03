@@ -57,6 +57,22 @@ Penghapusan ditolak kalau submodule masih punya perubahan lokal yang belum
 disimpan. Untuk commit, aplikasi juga menolak kalau sudah ada perubahan lain
 yang ter-stage, supaya commit tidak ikut membawa pekerjaan lain.
 
+## Sinkronkan repo
+
+Tombol **Refresh** di bilah alat menarik perubahan terbaru dari origin, lalu
+memuat ulang daftar situs. Aplikasi menjalankan:
+
+```bash
+git pull --ff-only origin <branch-aktif>
+git submodule update --init --recursive
+```
+
+`--ff-only` sengaja dipakai supaya sinkronisasi tidak membuat merge commit.
+Sinkronisasi ditolak kalau working tree kotor (termasuk file untracked), ada
+perubahan yang sudah di-stage, atau HEAD sedang detached. Kalau branch sudah
+paling baru, aplikasi menampilkan bahwa repo sudah terbaru, tetapi submodule
+tetap diperbarui.
+
 ## Autentikasi git
 
 Aplikasi tidak punya terminal interaktif. Pakai SSH agent/key yang tidak
@@ -134,6 +150,8 @@ Tes memakai repo git sementara dan memeriksa:
 - commit dan working tree bersih,
 - push gagal tetap menyisakan commit,
 - penolakan working tree kotor,
+- sync menarik commit baru dari origin dan meninggalkan working tree bersih,
+- sync menolak working tree kotor dan HEAD detached,
 - rollback saat repo situs tidak punya `index.html`,
 - editor route mempertahankan CRLF dan urutan properti.
 

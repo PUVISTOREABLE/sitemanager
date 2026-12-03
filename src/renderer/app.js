@@ -268,6 +268,26 @@ async function refresh({ quiet = false } = {}) {
   }
 }
 
+async function syncRepo() {
+  if (state.busy || !state.repoRoot) return;
+  setBusy(true, "Menyinkronkan repo...");
+  setLogVisible(true);
+  try {
+    const result = await api.syncRepo();
+    if (!result.ok) {
+      showStatusFromError(result.error);
+      return;
+    }
+    await refresh({ quiet: true });
+    if (result.updated) setStatus(`Sinkron: ${result.branch} diperbarui.`, "success");
+    else setStatus(`Repo sudah terbaru (${result.branch}).`, "success");
+  } catch (error) {
+    showStatusFromError(error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function chooseRepo() {
   if (state.busy) return;
   const data = await api.chooseRepo();
@@ -506,7 +526,7 @@ async function handleUpdateAction() {
 function bindEvents() {
   el["choose-repo"].addEventListener("click", chooseRepo);
   el["choose-repo-empty"].addEventListener("click", chooseRepo);
-  el.refresh.addEventListener("click", () => refresh());
+  el.refresh.addEventListener("click", syncRepo);
   el["open-add"].addEventListener("click", openAdd);
   el["add-form"].addEventListener("submit", submitAdd);
   el["delete-form"].addEventListener("submit", submitDelete);
@@ -565,7 +585,13 @@ function bindEvents() {
 
   api.onLog(appendLog);
   api.onOperationStart(({ kind, label }) => {
-    setBusy(true, kind === "add" ? `Menambah situs ${label}...` : `Menghapus situs ${label}...`);
+    const message =
+      kind === "sync"
+        ? "Menyinkronkan repo..."
+        : kind === "add"
+          ? `Menambah situs ${label}...`
+          : `Menghapus situs ${label}...`;
+    setBusy(true, message);
     setLogVisible(true);
   });
   api.onOperationEnd(({ ok, error }) => {

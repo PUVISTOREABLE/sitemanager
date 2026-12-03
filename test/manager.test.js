@@ -65,6 +65,69 @@ function logs() {
   };
 }
 
+function allowFileProtocol(t) {
+  const previous = process.env.GIT_ALLOW_PROTOCOL;
+  process.env.GIT_ALLOW_PROTOCOL = previous ? `${previous}:file` : "file";
+  t.after(() => {
+    if (previous === undefined) delete process.env.GIT_ALLOW_PROTOCOL;
+    else process.env.GIT_ALLOW_PROTOCOL = previous;
+  });
+}
+
+function initRepo(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  git(dir, ["init", "-q", "-b", "main"]);
+  git(dir, ["config", "user.name", "Test"]);
+  git(dir, ["config", "user.email", "test@example.com"]);
+}
+
+function writeWorkerFiles(root) {
+  fs.mkdirSync(path.join(root, "src"), { recursive: true });
+  fs.mkdirSync(path.join(root, "public", "sites"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, "src", "index.js"),
+    `const ROOT_DOMAIN = "${DOMAIN}";\n`
+  );
+  fs.writeFileSync(path.join(root, "package.json"), '{"name":"fixture"}\n');
+  fs.writeFileSync(
+    path.join(root, "wrangler.toml"),
+    `name = "oneworker"\nmain = "src/index.js"\n\n[[routes]]\npattern = "existing.${DOMAIN}/*"\nzone_name = "${DOMAIN}"\n`
+  );
+  fs.writeFileSync(path.join(root, "public", "sites", ".keep"), "");
+  fs.writeFileSync(path.join(root, "README.md"), "versi satu\n");
+}
+
+function makeRemoteFixture(t) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "site-manager-sync-"));
+  const origin = path.join(base, "origin.git");
+  git(base, ["init", "-q", "--bare", "origin.git"]);
+
+  const seed = path.join(base, "seed");
+  initRepo(seed);
+  writeWorkerFiles(seed);
+  git(seed, ["add", "."]);
+  git(seed, ["commit", "-qm", "init"]);
+  git(seed, ["remote", "add", "origin", origin]);
+  git(seed, ["push", "-q", "-u", "origin", "main"]);
+  git(origin, ["symbolic-ref", "HEAD", "refs/heads/main"]);
+
+  const root = path.join(base, "repo");
+  git(base, ["clone", "-q", origin, "repo"]);
+  git(root, ["config", "user.name", "Test"]);
+  git(root, ["config", "user.email", "test@example.com"]);
+
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  return { base, origin, root };
+}
+
+function clonePeer(base, origin) {
+  const peer = path.join(base, "peer");
+  git(base, ["clone", "-q", origin, "peer"]);
+  git(peer, ["config", "user.name", "Test"]);
+  git(peer, ["config", "user.email", "test@example.com"]);
+  return peer;
+}
+
 test("tambah dan hapus dua situs tidak saling menimpa", async (t) => {
   const previous = process.env.GIT_ALLOW_PROTOCOL;
   process.env.GIT_ALLOW_PROTOCOL = previous ? `${previous}:file` : "file";
@@ -264,4 +327,41 @@ test("repo tanpa index.html ditolak dan dibersihkan", async (t) => {
     /kosong\.puvistoreable/
   );
   assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
+test("sync menarik commit baru dari origin", async (t) => {
+  allowFileProtocol(t);
+  const { base, origin, root } = makeRemoteFixture(t);
+  const manager = new SiteManager(root);
+  const peer = clonePeer(base, origin);
+
+  fs.writeFileSync(path.join(peer, "README.md"), "versi dua\n");
+  git(peer, ["add", "README.md"]);
+  git(peer, ["commit", "-qm", "ubah"]);
+  git(peer, ["push", "-q", "origin", "main"]);
+
+  const result = await manager.sync();
+  assert.equal(result.updated, true);
+  assert.equal(result.branch, "main");
+  assert.notEqual(result.before, result.after);
+  assert.equal(fs.readFileSync(path.join(root, "README.md"), "utf8"), "versi dua\n");
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
+test("sync menolak working tree kotor", async (t) => {
+  allowFileProtocol(t);
+  const { root } = makeRemoteFixture(t);
+  const manager = new SiteManager(root);
+  fs.appendFileSync(path.join(root, "README.md"), "perubahan lokal\n");
+
+  await assert.rejects(manager.sync(), /perubahan lokal/);
+});
+
+test("sync menolak HEAD detached", async (t) => {
+  allowFileProtocol(t);
+  const { root } = makeRemoteFixture(t);
+  const manager = new SiteManager(root);
+  git(root, ["checkout", "-q", "--detach"]);
+
+  await assert.rejects(manager.sync(), /detached/);
 });

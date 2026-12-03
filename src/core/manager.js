@@ -175,6 +175,28 @@ class SiteManager {
     await fs.rename(temp, target);
   }
 
+  async sync() {
+    await this.assertRepo();
+    await this.assertNoStagedChanges();
+    await this.assertClean(["."]);
+
+    const branch = await this.currentBranch();
+    if (!branch) {
+      throw new OperationError(
+        "HEAD sedang detached (tidak di branch mana pun). Checkout branch dulu sebelum sinkron."
+      );
+    }
+
+    const before = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
+    const pull = (await this.run("git", ["pull", "--ff-only", "origin", branch])).stdout.trim();
+    const submodules = (
+      await this.run("git", ["submodule", "update", "--init", "--recursive"])
+    ).stdout.trim();
+    const after = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
+
+    return { branch, before, after, updated: before !== after, pull, submodules };
+  }
+
   async addSite(input = {}) {
     await this.assertRepo();
     const rootDomain = await this.readRootDomain();

@@ -3,6 +3,16 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+### Added
+
+- Tombol Refresh kini menarik perubahan dari origin dengan
+  `git pull --ff-only origin <branch>` lalu menjalankan
+  `git submodule update --init --recursive` sebelum memuat ulang daftar situs.
+  Sinkronisasi ditolak saat working tree kotor, ada perubahan ter-stage, atau
+  HEAD detached.
+
 ## [1.1.1] - 2026-12-04
 
 ### Fixed

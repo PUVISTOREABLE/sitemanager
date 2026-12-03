@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("siteManager", {
   listSites: () => ipcRenderer.invoke("sites:list"),
   addSite: (payload) => ipcRenderer.invoke("sites:add", payload),
   removeSite: (payload) => ipcRenderer.invoke("sites:remove", payload),
+  syncRepo: () => ipcRenderer.invoke("repo:sync"),
   cancel: () => ipcRenderer.invoke("operation:cancel"),
   openSite: (label) => ipcRenderer.invoke("site:open", { label }),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),

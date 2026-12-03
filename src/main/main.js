@@ -245,6 +245,8 @@ ipcMain.handle("sites:remove", (event, payload) =>
   runOperation("remove", payload?.label, (manager) => manager.removeSite(payload))
 );
 
+ipcMain.handle("repo:sync", () => runOperation("sync", "oneworker", (manager) => manager.sync()));
+
 ipcMain.handle("operation:cancel", () => {
   if (!busy || !abortController) return { ok: true, cancelled: false };
   abortController.abort();
