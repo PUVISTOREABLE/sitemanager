@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Domain hierarchy">
+  <!-- App icon: one root domain connected to three managed subdomains.
+       Palette: dark forest green background, cream mark, warm orange accent. -->
+  <rect width="1024" height="1024" rx="230" fill="#0b2b20"/>
+  <g fill="none" stroke="#f6f1e2" stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M512 362 V512"/>
+    <path d="M304 512 H720"/>
+    <path d="M304 512 V662"/>
+    <path d="M512 512 V662"/>
+    <path d="M720 512 V662"/>
+  </g>
+  <circle cx="512" cy="258" r="104" fill="#f6f1e2"/>
+  <circle cx="304" cy="748" r="86" fill="#f6f1e2"/>
+  <circle cx="512" cy="748" r="86" fill="#f6f1e2"/>
+  <circle cx="720" cy="748" r="86" fill="#e8a24a"/>
+</svg>

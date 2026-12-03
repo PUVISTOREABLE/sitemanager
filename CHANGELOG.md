@@ -13,6 +13,12 @@ dan [Semantic Versioning](https://semver.org/lang/id/).
   Sinkronisasi ditolak saat working tree kotor, ada perubahan ter-stage, atau
   HEAD detached.
 
+### Changed
+
+- Ikon aplikasi baru berupa pohon domain (satu domain induk dengan tiga
+  subdomain) pada latar hijau hutan, dengan satu subdomain aksen oranye.
+  Menggantikan ilustrasi lama yang tidak terbaca pada ukuran 16–32 px.
+
 ## [1.1.1] - 2026-12-04
 
 ### Fixed
