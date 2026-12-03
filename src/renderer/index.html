@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Pengelola Situs</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="m19 6-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17.5v.5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+</svg>
+
+<div class="app">
+  <header class="topbar">
+    <div class="identity">
+      <h1>Pengelola Situs</h1>
+      <p class="repo-line">
+        <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>
+        <span id="repo-path" class="repo-path">Belum dipilih</span>
+      </p>
+    </div>
+    <button id="choose-repo" class="button" type="button">Pilih folder repo</button>
+  </header>
+
+  <main id="workspace" class="workspace" hidden>
+    <div class="toolbar">
+      <label class="search">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Cari label, URL, atau branch" aria-label="Cari situs" autocomplete="off" spellcheck="false">
+        <kbd>Ctrl K</kbd>
+      </label>
+
+      <div class="toolbar-meta">
+        <span id="branch-state"></span>
+        <span id="site-count"></span>
+      </div>
+
+      <button id="refresh" class="button icon-button" type="button" title="Muat ulang daftar">
+        <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+        <span class="sr-only">Muat ulang</span>
+      </button>
+      <button id="open-add" class="button primary" type="button">
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+        Tambah situs
+      </button>
+    </div>
+
+    <section class="table-region" aria-label="Daftar situs">
+      <table class="sites">
+        <thead>
+          <tr>
+            <th scope="col">Situs</th>
+            <th scope="col" class="col-branch">Branch</th>
+            <th scope="col" class="col-status">Status</th>
+            <th scope="col" class="col-actions"><span class="sr-only">Aksi</span></th>
+          </tr>
+        </thead>
+        <tbody id="site-rows"></tbody>
+      </table>
+      <p id="list-empty" class="list-empty" hidden></p>
+    </section>
+  </main>
+
+  <section id="no-repo" class="no-repo" hidden>
+    <h2>Pilih folder repo oneworker</h2>
+    <p id="no-repo-message">Folder repo berisi <code>wrangler.toml</code>, <code>src/index.js</code>, dan <code>public/sites</code>.</p>
+    <button id="choose-repo-empty" class="button primary" type="button">Pilih folder</button>
+  </section>
+
+  <section id="log-panel" class="log-panel" hidden aria-label="Log operasi">
+    <header class="log-head">
+      <span class="log-title">
+        <svg class="icon" aria-hidden="true"><use href="#i-terminal"/></svg>
+        Log
+      </span>
+      <div class="log-actions">
+        <button id="log-clear" class="button link" type="button">Bersihkan</button>
+        <button id="log-close" class="button icon-button small" type="button" title="Tutup log">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+          <span class="sr-only">Tutup log</span>
+        </button>
+      </div>
+    </header>
+    <pre id="log-output" class="log-output" tabindex="0"></pre>
+  </section>
+
+  <footer class="statusbar">
+    <p id="status-text" class="status-text" role="status" aria-live="polite">Siap</p>
+    <div class="status-actions">
+      <button id="cancel" class="button link danger" type="button" hidden>Batalkan</button>
+      <button id="log-toggle" class="button link" type="button" aria-expanded="false">Log</button>
+    </div>
+  </footer>
+</div>
+
+<dialog id="add-dialog" class="dialog">
+  <form id="add-form" class="form" novalidate>
+    <header class="dialog-head">
+      <h2>Tambah situs</h2>
+      <button class="button icon-button small" type="button" data-close="add-dialog" title="Tutup">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        <span class="sr-only">Tutup</span>
+      </button>
+    </header>
+
+    <p class="form-note">Repo dipasang sebagai submodule di <code id="add-path-note">public/sites/&lt;label&gt;</code>. Route ditambahkan ke <code>wrangler.toml</code>.</p>
+
+    <div class="field">
+      <label for="add-label">Label subdomain</label>
+      <div class="input-affix">
+        <input id="add-label" name="label" type="text" inputmode="latin" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="kopi" maxlength="63" required>
+        <span id="add-suffix" class="affix"></span>
+      </div>
+      <p class="field-hint">Huruf kecil, angka, atau strip. Tidak diawali atau diakhiri strip.</p>
+    </div>
+
+    <div class="field">
+      <label for="add-url">URL repo</label>
+      <input id="add-url" name="repoUrl" type="text" autocomplete="off" spellcheck="false" placeholder="git@github.com:USER/REPO.git" required>
+      <p class="field-hint">Pakai URL SSH yang sudah punya akses dari mesin ini.</p>
+    </div>
+
+    <div class="field">
+      <label for="add-branch">Branch <span class="optional">opsional</span></label>
+      <input id="add-branch" name="branch" type="text" autocomplete="off" spellcheck="false" placeholder="main">
+      <p class="field-hint">Kosongkan untuk memakai branch default repo.</p>
+    </div>
+
+    <fieldset class="options">
+      <legend>Setelah perubahan</legend>
+      <label class="check"><input id="add-commit" type="checkbox" checked> Commit <code>feat: situs &lt;label&gt;</code></label>
+      <label class="check"><input id="add-push" type="checkbox" checked> Push ke origin</label>
+    </fieldset>
+
+    <p id="add-error" class="form-error" role="alert" hidden></p>
+
+    <footer class="dialog-actions">
+      <button class="button" type="button" data-close="add-dialog">Batal</button>
+      <button id="add-submit" class="button primary" type="submit">Tambah situs</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="delete-dialog" class="dialog">
+  <form id="delete-form" class="form" novalidate>
+    <header class="dialog-head">
+      <h2>Hapus situs</h2>
+      <button class="button icon-button small" type="button" data-close="delete-dialog" title="Tutup">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        <span class="sr-only">Tutup</span>
+      </button>
+    </header>
+
+    <dl class="summary">
+      <div><dt>Domain</dt><dd id="delete-domain"></dd></div>
+      <div><dt>Submodule</dt><dd id="delete-path"></dd></div>
+      <div><dt>Repo</dt><dd id="delete-url"></dd></div>
+    </dl>
+
+    <p class="warning">
+      <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
+      <span>Folder submodule dan entri <code>.gitmodules</code> dihapus, route dihapus dari <code>wrangler.toml</code>, lalu perubahan di-commit dan di-push sesuai pilihan di bawah.</span>
+    </p>
+
+    <div class="field">
+      <label for="delete-confirm">Ketik <code id="delete-confirm-label"></code> untuk mengonfirmasi</label>
+      <input id="delete-confirm" type="text" autocomplete="off" spellcheck="false" autocapitalize="none">
+    </div>
+
+    <fieldset class="options">
+      <legend>Setelah penghapusan</legend>
+      <label class="check"><input id="delete-commit" type="checkbox" checked> Commit <code>chore: hapus situs &lt;label&gt;</code></label>
+      <label class="check"><input id="delete-push" type="checkbox" checked> Push ke origin</label>
+    </fieldset>
+
+    <p id="delete-error" class="form-error" role="alert" hidden></p>
+
+    <footer class="dialog-actions">
+      <button class="button" type="button" data-close="delete-dialog">Batal</button>
+      <button id="delete-submit" class="button danger" type="submit" disabled>Hapus situs</button>
+    </footer>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

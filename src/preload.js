@@ -1,0 +1,22 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+function subscribe(channel, callback) {
+  const listener = (event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+contextBridge.exposeInMainWorld("siteManager", {
+  bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
+  chooseRepo: () => ipcRenderer.invoke("repo:choose"),
+  listSites: () => ipcRenderer.invoke("sites:list"),
+  addSite: (payload) => ipcRenderer.invoke("sites:add", payload),
+  removeSite: (payload) => ipcRenderer.invoke("sites:remove", payload),
+  cancel: () => ipcRenderer.invoke("operation:cancel"),
+  openSite: (label) => ipcRenderer.invoke("site:open", { label }),
+  onLog: (callback) => subscribe("operation:log", callback),
+  onOperationStart: (callback) => subscribe("operation:start", callback),
+  onOperationEnd: (callback) => subscribe("operation:end", callback),
+});

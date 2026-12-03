@@ -1,0 +1,290 @@
+"use strict";
+
+const { execFile } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require("electron");
+const { SiteManager } = require("../core/manager");
+const { validateLabel } = require("../core/labels");
+
+const APP_NAME = "Pengelola Situs";
+const GIT_TIMEOUT_MS = 5000;
+
+let mainWindow = null;
+let busy = false;
+let abortController = null;
+
+app.setName(APP_NAME);
+
+function isRepoRoot(candidate) {
+  if (!candidate) return false;
+  const checks = [".git", "wrangler.toml", "package.json", "src/index.js", "public/sites"];
+  return checks.every((entry) => fs.existsSync(path.join(candidate, entry)));
+}
+
+function findRepoRoot(start) {
+  let current = path.resolve(start);
+  for (let depth = 0; depth < 8; depth++) {
+    if (isRepoRoot(current)) return current;
+
+    // The desktop app lives outside the worker repo, usually as a sibling.
+    const sibling = path.join(path.dirname(current), "oneworker");
+    if (isRepoRoot(sibling)) return sibling;
+
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return null;
+}
+
+function settingsPath() {
+  return path.join(app.getPath("userData"), "settings.json");
+}
+
+function readSavedRepo() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
+    return typeof parsed.repoRoot === "string" ? parsed.repoRoot : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveRepo(repoRoot) {
+  try {
+    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
+    fs.writeFileSync(settingsPath(), JSON.stringify({ repoRoot }, null, 2), "utf8");
+  } catch {
+    // A failed settings write must not block the current session.
+  }
+}
+
+function detectRepoRoot() {
+  const saved = readSavedRepo();
+  if (isRepoRoot(saved)) return saved;
+  const candidates = [
+    process.cwd(),
+    app.getAppPath(),
+    path.dirname(process.execPath),
+    path.dirname(path.dirname(process.execPath)),
+    path.dirname(path.dirname(path.dirname(process.execPath))),
+  ];
+  for (const candidate of candidates) {
+    const found = findRepoRoot(candidate);
+    if (found) {
+      saveRepo(found);
+      return found;
+    }
+  }
+  return null;
+}
+
+function activeRepo() {
+  const repo = detectRepoRoot();
+  if (!repo) {
+    const error = new Error(
+      "Folder repo oneworker belum dipilih. Pilih folder yang berisi wrangler.toml, src/index.js, dan public/sites."
+    );
+    error.code = "NO_REPO";
+    throw error;
+  }
+  return repo;
+}
+
+function gitVersion() {
+  return new Promise((resolve) => {
+    execFile("git", ["--version"], { timeout: GIT_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
+      resolve(error ? null : stdout.trim());
+    });
+  });
+}
+
+async function describeRepo(repoRoot) {
+  const manager = new SiteManager(repoRoot);
+  const [data, git] = await Promise.all([manager.listSites(), gitVersion()]);
+  return { ok: true, ...data, gitVersion: git };
+}
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+async function runOperation(kind, label, work) {
+  if (busy) {
+    return { ok: false, error: "Operasi lain masih berjalan. Tunggu sampai selesai." };
+  }
+
+  let repoRoot;
+  try {
+    repoRoot = activeRepo();
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+
+  busy = true;
+  abortController = new AbortController();
+  send("operation:start", { kind, label });
+
+  const manager = new SiteManager(repoRoot, {
+    signal: abortController.signal,
+    onLog: (entry) => send("operation:log", entry),
+  });
+
+  try {
+    const result = await work(manager);
+    send("operation:end", { kind, label, ok: true });
+    return { ok: true, ...result };
+  } catch (error) {
+    send("operation:log", { type: "error", text: error.message });
+    send("operation:end", { kind, label, ok: false, error: error.message });
+    return { ok: false, error: error.message };
+  } finally {
+    busy = false;
+    abortController = null;
+  }
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1180,
+    height: 780,
+    minWidth: 820,
+    minHeight: 560,
+    title: APP_NAME,
+    backgroundColor: "#eef1f2",
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "..", "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  Menu.setApplicationMenu(null);
+  mainWindow.loadFile(path.join(__dirname, "..", "renderer", "index.html"));
+
+  mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  if (!app.isPackaged) {
+    mainWindow.webContents.on("before-input-event", (event, input) => {
+      if (input.type === "keyDown" && input.key === "F12") {
+        mainWindow.webContents.toggleDevTools();
+      }
+    });
+  }
+}
+
+ipcMain.handle("app:bootstrap", async () => {
+  try {
+    const repoRoot = detectRepoRoot();
+    if (!repoRoot) {
+      return {
+        ok: true,
+        repoRoot: null,
+        gitVersion: await gitVersion(),
+        message:
+          "Pilih folder repo oneworker. Folder itu harus berisi wrangler.toml, src/index.js, dan public/sites.",
+      };
+    }
+    return await describeRepo(repoRoot);
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle("repo:choose", async () => {
+  if (busy) return { ok: false, error: "Tunggu operasi yang sedang berjalan." };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Pilih folder repo oneworker",
+    properties: ["openDirectory"],
+  });
+  if (result.canceled || result.filePaths.length === 0) {
+    return { ok: true, cancelled: true };
+  }
+  const repoRoot = path.resolve(result.filePaths[0]);
+  if (!isRepoRoot(repoRoot)) {
+    return {
+      ok: false,
+      error:
+        "Folder itu bukan repo oneworker. Pastikan ada wrangler.toml, src/index.js, package.json, dan public/sites.",
+    };
+  }
+  saveRepo(repoRoot);
+  try {
+    return await describeRepo(repoRoot);
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle("sites:list", async () => {
+  try {
+    return await describeRepo(activeRepo());
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle("sites:add", (event, payload) =>
+  runOperation("add", payload?.label, (manager) => manager.addSite(payload))
+);
+
+ipcMain.handle("sites:remove", (event, payload) =>
+  runOperation("remove", payload?.label, (manager) => manager.removeSite(payload))
+);
+
+ipcMain.handle("operation:cancel", () => {
+  if (!busy || !abortController) return { ok: true, cancelled: false };
+  abortController.abort();
+  return { ok: true, cancelled: true };
+});
+
+ipcMain.handle("site:open", async (event, payload) => {
+  try {
+    const repoRoot = activeRepo();
+    const manager = new SiteManager(repoRoot);
+    const rootDomain = await manager.readRootDomain();
+    const label = validateLabel(payload?.label, rootDomain);
+    const url = `https://${label}.${rootDomain}/`;
+    await shell.openExternal(url);
+    return { ok: true, url };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+const hasLock = app.requestSingleInstanceLock();
+
+if (!hasLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    createWindow();
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on("before-quit", () => {
+    if (abortController) abortController.abort();
+  });
+
+  app.on("window-all-closed", () => {
+    app.quit();
+  });
+}

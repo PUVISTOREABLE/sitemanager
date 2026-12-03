@@ -1,0 +1,107 @@
+# Pengelola Situs
+
+Aplikasi desktop untuk repo `oneworker`: menambah submodule situs, menambahkan
+route, dan menghapus situs tanpa menyentuh `.gitmodules` atau `wrangler.toml`
+secara manual.
+
+Folder ini sengaja berada di luar repo `oneworker` (sibling `../oneworker`).
+Aplikasi tidak ikut ter-commit bersama worker.
+
+## Menjalankan
+
+Butuh Git di `PATH`. Jalankan dari folder ini:
+
+```bash
+npm install
+npm start
+```
+
+Saat pertama dibuka, pilih folder root repo `oneworker` (folder yang berisi
+`wrangler.toml`, `src/index.js`, dan `public/sites`). Kalau folder sibling
+bernama `oneworker` ada, aplikasi menemukannya sendiri. Pilihan disimpan di
+settings aplikasi.
+
+## Tambah situs
+
+Isi:
+
+| Field | Keterangan |
+|---|---|
+| Label | Satu label DNS. Label menjadi `<label>.puvistoreable.web.id`. |
+| URL repo | URL SSH yang bisa dibaca mesin ini, mis. `git@github.com:USER/REPO.git`. |
+| Branch | Opsional. Kosong berarti branch default repo. |
+
+Aplikasi menjalankan:
+
+```bash
+git submodule add [-b <branch>] -- <url> public/sites/<label>
+git config -f .gitmodules submodule.public/sites/<label>.update none
+```
+
+lalu menambahkan blok `[[routes]]` yang cocok ke `wrangler.toml`, memverifikasi
+`index.html` ada di root repo situs, dan (default) membuat commit
+`feat: situs <label>` serta push ke origin.
+
+Kalau salah satu langkah sebelum commit gagal, submodule, route, dan stage
+dikembalikan. Push yang gagal tidak menghapus commit; pesan errornya memuat
+perintah pull dan push manual.
+
+## Hapus situs
+
+Pilih **Hapus** pada baris situs dan ketik label persis untuk mengonfirmasi.
+Aplikasi menjalankan deinit, menghapus gitlink/folder, menghapus section
+`.gitmodules`, menghapus **route yang persis cocok** dari `wrangler.toml`, lalu
+(default) commit `chore: hapus situs <label>` dan push.
+
+Penghapusan ditolak kalau submodule masih punya perubahan lokal yang belum
+disimpan. Untuk commit, aplikasi juga menolak kalau sudah ada perubahan lain
+yang ter-stage, supaya commit tidak ikut membawa pekerjaan lain.
+
+## Autentikasi git
+
+Aplikasi tidak punya terminal interaktif. Pakai SSH agent/key yang tidak
+meminta passphrase saat runtime, atau HTTPS dengan Git Credential Manager yang
+sudah menyimpan kredensial. Prompt terminal dimatikan (`GIT_TERMINAL_PROMPT=0`)
+supaya perintah gagal dengan pesan jelas, bukan menggantung.
+
+## Build Windows
+
+```bash
+npm run dist       # NSIS installer
+npm run dist:zip   # arsip zip, tanpa installer
+npm run dist:dir   # folder aplikasi untuk pengecekan cepat
+```
+
+Hasil ada di `release/`. `dist` dan `dist:zip` memakai `electron-builder` untuk
+target Windows. Build lintas platform paling mudah dari Windows; di Linux,
+`dist:dir` sudah cukup untuk memastikan aplikasi terbungkus.
+
+## Tes
+
+```bash
+npm test
+```
+
+Tes memakai repo git sementara dan memeriksa:
+
+- tambah/hapus dua label yang berdekatan (`kopi` dan `my-kopi`) tidak saling
+  menghapus route,
+- commit dan working tree bersih,
+- push gagal tetap menyisakan commit,
+- penolakan working tree kotor,
+- rollback saat repo situs tidak punya `index.html`,
+- editor route mempertahankan CRLF dan urutan properti.
+
+## Struktur
+
+```
+src/core/routes.js       baca/tambah/hapus blok [[routes]] secara exact
+src/core/gitmodules.js   parser output git config .gitmodules
+src/core/labels.js       validasi label, branch, URL
+src/core/runner.js       spawn git dengan streaming log dan cancel
+src/core/manager.js      operasi tambah/hapus/listing
+src/main/main.js         Electron main process dan IPC
+src/preload.js           bridge contextIsolation
+src/renderer/            UI (HTML, CSS, JS tanpa bundler)
+test/                    node:test
+```

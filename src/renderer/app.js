@@ -1,0 +1,521 @@
+"use strict";
+
+const api = window.siteManager;
+const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const MAX_LOG_NODES = 4000;
+const STATUS_LABELS = {
+  ready: "Siap",
+  "not-checked-out": "Folder kosong",
+  "missing-route": "Route hilang",
+};
+
+const state = {
+  repoRoot: null,
+  rootDomain: "",
+  branch: "",
+  sites: [],
+  query: "",
+  busy: false,
+  deleteSite: null,
+  logVisible: false,
+};
+
+const el = {};
+
+function cacheElements() {
+  for (const id of [
+    "workspace",
+    "no-repo",
+    "no-repo-message",
+    "repo-path",
+    "choose-repo",
+    "choose-repo-empty",
+    "search",
+    "branch-state",
+    "site-count",
+    "refresh",
+    "open-add",
+    "site-rows",
+    "list-empty",
+    "log-panel",
+    "log-output",
+    "log-clear",
+    "log-close",
+    "log-toggle",
+    "status-text",
+    "statusbar",
+    "cancel",
+    "add-dialog",
+    "add-form",
+    "add-label",
+    "add-suffix",
+    "add-path-note",
+    "add-url",
+    "add-branch",
+    "add-commit",
+    "add-push",
+    "add-error",
+    "add-submit",
+    "delete-dialog",
+    "delete-form",
+    "delete-domain",
+    "delete-path",
+    "delete-url",
+    "delete-confirm",
+    "delete-confirm-label",
+    "delete-commit",
+    "delete-push",
+    "delete-error",
+    "delete-submit",
+  ]) {
+    el[id] = document.getElementById(id);
+  }
+  el.statusbar = document.querySelector(".statusbar");
+}
+
+function setStatus(message, tone = "") {
+  const text = String(message || "").replace(/\s+/g, " ").trim();
+  el["status-text"].textContent = text || "Siap";
+  el["status-text"].title = String(message || "");
+  el.statusbar.dataset.tone = tone;
+}
+
+function setBusy(value, message) {
+  state.busy = value;
+  el.cancel.hidden = !value;
+  el.refresh.disabled = value;
+  el["choose-repo"].disabled = value;
+  el["choose-repo-empty"].disabled = value;
+  el["open-add"].disabled = value;
+  el["add-submit"].disabled = value || !el["add-form"].checkValidity();
+  el["delete-submit"].disabled =
+    value || !state.deleteSite || el["delete-confirm"].value.trim() !== state.deleteSite.label;
+  if (value && message) setStatus(message, "busy");
+}
+
+function setLogVisible(visible) {
+  state.logVisible = visible;
+  el["log-panel"].hidden = !visible;
+  el["log-toggle"].setAttribute("aria-expanded", String(visible));
+  el["log-toggle"].textContent = visible ? "Tutup log" : "Log";
+}
+
+function appendLog(entry) {
+  if (!entry || typeof entry.text !== "string") return;
+  const output = el["log-output"];
+  const nearBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 48;
+  const span = document.createElement("span");
+  span.className = entry.type || "stdout";
+  span.textContent = entry.type === "command" ? `$ ${entry.text}\n` : entry.text;
+  output.append(span);
+
+  while (output.childNodes.length > MAX_LOG_NODES) output.firstChild.remove();
+  if (nearBottom || !state.logVisible) output.scrollTop = output.scrollHeight;
+}
+
+function showStatusFromError(message) {
+  setStatus(message, "error");
+}
+
+function showNoRepo(bootstrap) {
+  state.repoRoot = null;
+  state.sites = [];
+  el.workspace.hidden = true;
+  el["no-repo"].hidden = false;
+  el["repo-path"].textContent = "Belum dipilih";
+  el["choose-repo"].textContent = "Pilih folder repo";
+  if (bootstrap?.message) el["no-repo-message"].textContent = bootstrap.message;
+  setStatus(bootstrap?.gitVersion === null ? "Git tidak ditemukan di PATH." : "Pilih folder repo untuk mulai.", bootstrap?.gitVersion === null ? "error" : "");
+}
+
+function applyBootstrap(data) {
+  if (!data.ok) {
+    showNoRepo({ message: data.error || "Gagal membaca repo." });
+    showStatusFromError(data.error || "Gagal membaca repo.");
+    return;
+  }
+  if (!data.repoRoot) {
+    showNoRepo(data);
+    return;
+  }
+
+  state.repoRoot = data.repoRoot;
+  state.rootDomain = data.rootDomain;
+  state.branch = data.branch || "";
+  state.sites = data.sites || [];
+  el["no-repo"].hidden = true;
+  el.workspace.hidden = false;
+  el["repo-path"].textContent = data.repoRoot;
+  el["repo-path"].title = data.repoRoot;
+  el["choose-repo"].textContent = "Ganti folder";
+  el["branch-state"].textContent = state.branch ? `Branch ${state.branch}` : "";
+  el["add-suffix"].textContent = `.${data.rootDomain}`;
+
+  if (data.gitVersion === null) {
+    setStatus("Git tidak ditemukan di PATH. Tambah dan hapus situs belum bisa dijalankan.", "error");
+  } else {
+    setStatus(`${state.sites.length} situs terdaftar.`);
+  }
+  renderSites();
+}
+
+function statusText(site) {
+  return STATUS_LABELS[site.status] || site.status;
+}
+
+function renderSites() {
+  const query = state.query.trim().toLowerCase();
+  const visible = state.sites.filter((site) => {
+    if (!query) return true;
+    return [site.label, site.domain, site.url, site.branch, site.path]
+      .join(" ")
+      .toLowerCase()
+      .includes(query);
+  });
+
+  const rows = document.createDocumentFragment();
+  for (const site of visible) {
+    const tr = document.createElement("tr");
+    tr.dataset.label = site.label;
+
+    const siteCell = document.createElement("td");
+    const domain = document.createElement("span");
+    domain.className = "site-domain";
+    domain.textContent = site.domain;
+    domain.title = site.domain;
+    const repo = document.createElement("span");
+    repo.className = "site-repo";
+    repo.textContent = site.url || site.path;
+    repo.title = site.url || site.path;
+    siteCell.append(domain, repo);
+
+    const branchCell = document.createElement("td");
+    const branch = document.createElement("span");
+    branch.className = "branch-name";
+    branch.textContent = site.branch || "default";
+    branch.title = site.branch ? `Branch ${site.branch}` : "Branch default repo";
+    branchCell.append(branch);
+
+    const statusCell = document.createElement("td");
+    const status = document.createElement("span");
+    status.className = `status ${site.status}`;
+    status.textContent = statusText(site);
+    statusCell.append(status);
+
+    const actionCell = document.createElement("td");
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "button row-action";
+    open.title = `Buka https://${site.domain}/`;
+    open.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#i-external"/></svg><span>Buka</span>';
+    open.addEventListener("click", () => openSite(site));
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button row-action delete";
+    remove.title = `Hapus ${site.label}`;
+    remove.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Hapus</span>';
+    remove.addEventListener("click", () => openDelete(site));
+
+    actions.append(open, remove);
+    actionCell.append(actions);
+    tr.append(siteCell, branchCell, statusCell, actionCell);
+    rows.append(tr);
+  }
+
+  el["site-rows"].replaceChildren(rows);
+  const count = state.sites.length;
+  el["site-count"].textContent = query
+    ? `${visible.length} dari ${count} situs`
+    : `${count} situs`;
+
+  if (visible.length === 0) {
+    el["list-empty"].hidden = false;
+    el["list-empty"].textContent = query
+      ? "Tidak ada situs yang cocok."
+      : "Belum ada situs. Tambah situs pertama dari tombol di atas.";
+  } else {
+    el["list-empty"].hidden = true;
+  }
+}
+
+async function refresh({ quiet = false } = {}) {
+  if (!state.repoRoot) return;
+  try {
+    const data = await api.listSites();
+    if (!data.ok) {
+      showStatusFromError(data.error);
+      return;
+    }
+    state.rootDomain = data.rootDomain;
+    state.branch = data.branch || "";
+    state.sites = data.sites || [];
+    el["branch-state"].textContent = state.branch ? `Branch ${state.branch}` : "";
+    el["add-suffix"].textContent = `.${data.rootDomain}`;
+    renderSites();
+    if (!quiet) setStatus(`${state.sites.length} situs terdaftar.`);
+  } catch (error) {
+    showStatusFromError(error.message);
+  }
+}
+
+async function chooseRepo() {
+  if (state.busy) return;
+  const data = await api.chooseRepo();
+  if (!data.ok) {
+    showStatusFromError(data.error);
+    return;
+  }
+  if (data.cancelled) return;
+  applyBootstrap(data);
+  if (data.repoRoot) setStatus("Repo dipilih.", "success");
+}
+
+async function openSite(site) {
+  if (state.busy) return;
+  const result = await api.openSite(site.label);
+  if (!result.ok) showStatusFromError(result.error);
+  else setStatus(`Membuka ${result.url}`);
+}
+
+function showFormError(name, message) {
+  const box = el[`${name}-error`];
+  box.textContent = message || "";
+  box.hidden = !message;
+}
+
+function labelError(label) {
+  if (!label) return "Label wajib diisi.";
+  if (label.length > 63) return "Label maksimal 63 karakter.";
+  if (!LABEL_RE.test(label)) {
+    return "Pakai huruf kecil, angka, atau strip. Jangan awali atau akhiri dengan strip.";
+  }
+  if (label === "www") return "Label www dipakai untuk redirect ke apex.";
+  return "";
+}
+
+function openAdd() {
+  if (state.busy || !state.repoRoot) return;
+  if (el["add-dialog"].open) {
+    el["add-label"].focus();
+    return;
+  }
+  el["add-form"].reset();
+  showFormError("add", "");
+  el["add-suffix"].textContent = `.${state.rootDomain}`;
+  el["add-path-note"].textContent = "public/sites/<label>";
+  el["add-push"].disabled = false;
+  el["add-submit"].disabled = false;
+  el["add-dialog"].showModal();
+  el["add-label"].focus();
+}
+
+function syncAddOptions() {
+  const commit = el["add-commit"].checked;
+  if (!commit) el["add-push"].checked = false;
+  el["add-push"].disabled = !commit || state.busy;
+}
+
+async function submitAdd(event) {
+  event.preventDefault();
+  if (state.busy) return;
+  showFormError("add", "");
+
+  const label = el["add-label"].value.trim();
+  const repoUrl = el["add-url"].value.trim();
+  const branch = el["add-branch"].value.trim();
+  const error = labelError(label) || (!repoUrl ? "URL repo wajib diisi." : "");
+  if (error) {
+    showFormError("add", error);
+    (labelError(label) ? el["add-label"] : el["add-url"]).focus();
+    return;
+  }
+
+  const commit = el["add-commit"].checked;
+  const push = commit && el["add-push"].checked;
+  setBusy(true, `Menambah situs ${label}...`);
+  setLogVisible(true);
+  try {
+    const result = await api.addSite({ label, repoUrl, branch, commit, push });
+    if (!result.ok) {
+      showFormError("add", result.error);
+      showStatusFromError(result.error);
+      return;
+    }
+    el["add-dialog"].close();
+    await refresh({ quiet: true });
+    const tail = result.pushed ? " dan di-push" : result.committed ? " dan di-commit" : "; perubahan siap di-commit";
+    setStatus(`Situs ${label} ditambahkan${tail}.`, "success");
+  } catch (error) {
+    showFormError("add", error.message);
+    showStatusFromError(error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function openDelete(site) {
+  if (state.busy) return;
+  state.deleteSite = site;
+  el["delete-domain"].textContent = site.domain;
+  el["delete-path"].textContent = site.path;
+  el["delete-url"].textContent = site.url || "belum tercatat";
+  el["delete-confirm-label"].textContent = site.label;
+  el["delete-confirm"].value = "";
+  el["delete-commit"].checked = true;
+  el["delete-push"].checked = true;
+  el["delete-push"].disabled = false;
+  el["delete-submit"].disabled = true;
+  showFormError("delete", "");
+  el["delete-dialog"].showModal();
+  el["delete-confirm"].focus();
+}
+
+function syncDeleteOptions() {
+  const commit = el["delete-commit"].checked;
+  if (!commit) el["delete-push"].checked = false;
+  el["delete-push"].disabled = !commit || state.busy;
+}
+
+function syncDeleteConfirm() {
+  const site = state.deleteSite;
+  el["delete-submit"].disabled =
+    state.busy || !site || el["delete-confirm"].value.trim() !== site.label;
+}
+
+async function submitDelete(event) {
+  event.preventDefault();
+  if (state.busy || !state.deleteSite) return;
+  const site = state.deleteSite;
+  if (el["delete-confirm"].value.trim() !== site.label) {
+    showFormError("delete", `Ketik ${site.label} untuk mengonfirmasi.`);
+    return;
+  }
+
+  showFormError("delete", "");
+  const commit = el["delete-commit"].checked;
+  const push = commit && el["delete-push"].checked;
+  setBusy(true, `Menghapus situs ${site.label}...`);
+  setLogVisible(true);
+  try {
+    const result = await api.removeSite({ label: site.label, commit, push });
+    if (!result.ok) {
+      showFormError("delete", result.error);
+      showStatusFromError(result.error);
+      return;
+    }
+    el["delete-dialog"].close();
+    state.deleteSite = null;
+    await refresh({ quiet: true });
+    const tail = result.pushed ? " dan di-push" : result.committed ? " dan di-commit" : "; perubahan siap di-commit";
+    const routeNote = result.routeRemoved ? "" : " Route memang sudah tidak ada.";
+    setStatus(`Situs ${site.label} dihapus${tail}.${routeNote}`, "success");
+  } catch (error) {
+    showFormError("delete", error.message);
+    showStatusFromError(error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function closeDialog(dialog) {
+  if (state.busy) return;
+  dialog.close();
+}
+
+function bindEvents() {
+  el["choose-repo"].addEventListener("click", chooseRepo);
+  el["choose-repo-empty"].addEventListener("click", chooseRepo);
+  el.refresh.addEventListener("click", () => refresh());
+  el["open-add"].addEventListener("click", openAdd);
+  el["add-form"].addEventListener("submit", submitAdd);
+  el["delete-form"].addEventListener("submit", submitDelete);
+  el["add-commit"].addEventListener("change", syncAddOptions);
+  el["delete-commit"].addEventListener("change", syncDeleteOptions);
+  el["delete-confirm"].addEventListener("input", syncDeleteConfirm);
+
+  el["add-label"].addEventListener("input", () => {
+    const label = el["add-label"].value.trim();
+    el["add-path-note"].textContent = `public/sites/${label || "<label>"}`;
+    el["add-submit"].disabled = state.busy;
+    showFormError("add", "");
+  });
+
+  el.search.addEventListener("input", () => {
+    state.query = el.search.value;
+    renderSites();
+  });
+
+  el["log-toggle"].addEventListener("click", () => setLogVisible(!state.logVisible));
+  el["log-close"].addEventListener("click", () => setLogVisible(false));
+  el["log-clear"].addEventListener("click", () => el["log-output"].replaceChildren());
+  el.cancel.addEventListener("click", async () => {
+    setStatus("Membatalkan...", "busy");
+    await api.cancel();
+  });
+
+  for (const button of document.querySelectorAll("[data-close]")) {
+    button.addEventListener("click", () => {
+      const dialog = document.getElementById(button.dataset.close);
+      closeDialog(dialog);
+    });
+  }
+
+  for (const dialog of [el["add-dialog"], el["delete-dialog"]]) {
+    dialog.addEventListener("cancel", (event) => {
+      if (state.busy) event.preventDefault();
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) closeDialog(dialog);
+    });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      el.search.focus();
+      el.search.select();
+    }
+    if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "n") {
+      event.preventDefault();
+      openAdd();
+    }
+  });
+
+  api.onLog(appendLog);
+  api.onOperationStart(({ kind, label }) => {
+    setBusy(true, kind === "add" ? `Menambah situs ${label}...` : `Menghapus situs ${label}...`);
+    setLogVisible(true);
+  });
+  api.onOperationEnd(({ ok, error }) => {
+    setBusy(false);
+    if (!ok && error) showStatusFromError(error);
+  });
+}
+
+async function init() {
+  cacheElements();
+
+  if (!api) {
+    showNoRepo({ message: "Aplikasi harus dijalankan lewat Electron.", gitVersion: "unknown" });
+    setStatus("Aplikasi harus dijalankan lewat Electron.", "error");
+    return;
+  }
+
+  el["add-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
+  bindEvents();
+
+  try {
+    const data = await api.bootstrap();
+    applyBootstrap(data);
+  } catch (error) {
+    showStatusFromError(error.message);
+  }
+}
+
+init();
