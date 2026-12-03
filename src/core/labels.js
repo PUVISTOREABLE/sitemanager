@@ -41,6 +41,29 @@ function validateRepoUrl(value) {
   return url;
 }
 
+function validateGitName(value) {
+  if (typeof value !== "string") throw new ValidationError("Nama git wajib diisi.");
+  const name = value.trim();
+  if (!name) throw new ValidationError("Nama git wajib diisi.");
+  if (name.length > 255) throw new ValidationError("Nama git maksimal 255 karakter.");
+  if (/[\0\r\n]/.test(name)) throw new ValidationError("Nama git mengandung karakter tidak valid.");
+  if (name.startsWith("-")) throw new ValidationError("Nama git tidak boleh diawali strip.");
+  return name;
+}
+
+function validateGitEmail(value) {
+  if (typeof value !== "string") throw new ValidationError("Email git wajib diisi.");
+  const email = value.trim();
+  if (!email) throw new ValidationError("Email git wajib diisi.");
+  if (email.length > 320) throw new ValidationError("Email git maksimal 320 karakter.");
+  if (/[\0\r\n]/.test(email)) throw new ValidationError("Email git mengandung karakter tidak valid.");
+  if (email.startsWith("-")) throw new ValidationError("Email git tidak boleh diawali strip.");
+  if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+    throw new ValidationError("Format email git tidak valid.");
+  }
+  return email;
+}
+
 function validateBranch(value) {
   if (value === undefined || value === null) return "";
   if (typeof value !== "string") throw new ValidationError("Branch tidak valid.");
@@ -54,4 +77,12 @@ function validateBranch(value) {
   return branch;
 }
 
-module.exports = { LABEL_RE, ValidationError, validateLabel, validateRepoUrl, validateBranch };
+module.exports = {
+  LABEL_RE,
+  ValidationError,
+  validateLabel,
+  validateRepoUrl,
+  validateBranch,
+  validateGitName,
+  validateGitEmail,
+};

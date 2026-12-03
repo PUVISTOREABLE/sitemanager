@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld("siteManager", {
   addSite: (payload) => ipcRenderer.invoke("sites:add", payload),
   removeSite: (payload) => ipcRenderer.invoke("sites:remove", payload),
   syncRepo: () => ipcRenderer.invoke("repo:sync"),
+  getGitIdentity: () => ipcRenderer.invoke("git:identity"),
+  setGitIdentity: (payload) => ipcRenderer.invoke("git:setIdentity", payload),
   cancel: () => ipcRenderer.invoke("operation:cancel"),
   openSite: (label) => ipcRenderer.invoke("site:open", { label }),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),

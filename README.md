@@ -21,6 +21,18 @@ Saat pertama dibuka, pilih folder root repo `oneworker` (folder yang berisi
 bernama `oneworker` ada, aplikasi menemukannya sendiri. Pilihan disimpan di
 settings aplikasi.
 
+## Identitas git
+
+Tombol **Identitas git** di bilah atas membuka dialog untuk membaca dan mengisi
+`user.name` serta `user.email`. Nilainya disimpan sebagai konfigurasi git
+global (`git config --global`) untuk mesin ini dan dipakai semua repo.
+
+Identitas wajib diset sebelum commit situs. Kalau belum lengkap, tombol
+ditandai peringatan dan operasi tambah/hapus yang meminta commit akan membuka
+dialog ini lebih dulu. Nama dan email di-trim, tidak boleh kosong, maksimal
+255/320 karakter, tidak boleh diawali strip atau berisi karakter kontrol, dan
+email harus berbentuk `nama@domain`.
+
 ## Tambah situs
 
 Isi:

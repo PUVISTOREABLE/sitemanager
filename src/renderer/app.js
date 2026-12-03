@@ -20,6 +20,7 @@ const state = {
   logVisible: false,
   update: null,
   updateFlashTimer: 0,
+  gitIdentity: { name: "", email: "", configured: false },
 };
 
 const el = {};
@@ -32,6 +33,7 @@ function cacheElements() {
     "repo-path",
     "choose-repo",
     "choose-repo-empty",
+    "git-identity",
     "search",
     "branch-state",
     "site-count",
@@ -60,6 +62,12 @@ function cacheElements() {
     "add-push",
     "add-error",
     "add-submit",
+    "git-dialog",
+    "git-form",
+    "git-name",
+    "git-email",
+    "git-error",
+    "git-submit",
     "delete-dialog",
     "delete-form",
     "delete-domain",
@@ -91,6 +99,8 @@ function setBusy(value, message) {
   el["choose-repo"].disabled = value;
   el["choose-repo-empty"].disabled = value;
   el["open-add"].disabled = value;
+  el["git-identity"].disabled = value;
+  el["git-submit"].disabled = value;
   el["add-submit"].disabled = value || !el["add-form"].checkValidity();
   el["delete-submit"].disabled =
     value || !state.deleteSite || el["delete-confirm"].value.trim() !== state.deleteSite.label;
@@ -132,6 +142,21 @@ function showNoRepo(bootstrap) {
   setStatus(bootstrap?.gitVersion === null ? "Git tidak ditemukan di PATH." : "Pilih folder repo untuk mulai.", bootstrap?.gitVersion === null ? "error" : "");
 }
 
+function renderGitIdentityButton() {
+  const identity = state.gitIdentity || {};
+  const button = el["git-identity"];
+  if (identity.configured) {
+    delete button.dataset.tone;
+    button.title =
+      identity.name && identity.email
+        ? `${identity.name} <${identity.email}>`
+        : "Identitas git sudah diset";
+  } else {
+    button.dataset.tone = "warning";
+    button.title = "Identitas git belum diset";
+  }
+}
+
 function applyBootstrap(data) {
   if (!data.ok) {
     showNoRepo({ message: data.error || "Gagal membaca repo." });
@@ -147,6 +172,7 @@ function applyBootstrap(data) {
   state.rootDomain = data.rootDomain;
   state.branch = data.branch || "";
   state.sites = data.sites || [];
+  state.gitIdentity = data.gitIdentity || { name: "", email: "", configured: false };
   el["no-repo"].hidden = true;
   el.workspace.hidden = false;
   el["repo-path"].textContent = data.repoRoot;
@@ -154,9 +180,15 @@ function applyBootstrap(data) {
   el["choose-repo"].textContent = "Ganti folder";
   el["branch-state"].textContent = state.branch ? `Branch ${state.branch}` : "";
   el["add-suffix"].textContent = `.${data.rootDomain}`;
+  renderGitIdentityButton();
 
   if (data.gitVersion === null) {
     setStatus("Git tidak ditemukan di PATH. Tambah dan hapus situs belum bisa dijalankan.", "error");
+  } else if (!state.gitIdentity.configured) {
+    setStatus(
+      `${state.sites.length} situs terdaftar. Identitas git belum diset; atur sebelum commit.`,
+      "error"
+    );
   } else {
     setStatus(`${state.sites.length} situs terdaftar.`);
   }
@@ -297,7 +329,15 @@ async function chooseRepo() {
   }
   if (data.cancelled) return;
   applyBootstrap(data);
-  if (data.repoRoot) setStatus("Repo dipilih.", "success");
+  if (!data.repoRoot) return;
+  if (state.gitIdentity.configured) {
+    setStatus("Repo dipilih.", "success");
+  } else {
+    setStatus(
+      `${state.sites.length} situs terdaftar. Identitas git belum diset; atur sebelum commit.`,
+      "error"
+    );
+  }
 }
 
 async function openSite(site) {
@@ -321,6 +361,75 @@ function labelError(label) {
   }
   if (label === "www") return "Label www dipakai untuk redirect ke apex.";
   return "";
+}
+
+function gitNameError(name) {
+  const value = String(name || "").trim();
+  if (!value) return "Nama git wajib diisi.";
+  if (value.length > 255) return "Nama git maksimal 255 karakter.";
+  if (/[\0\r\n]/.test(value)) return "Nama git mengandung karakter tidak valid.";
+  if (value.startsWith("-")) return "Nama git tidak boleh diawali strip.";
+  return "";
+}
+
+function gitEmailError(email) {
+  const value = String(email || "").trim();
+  if (!value) return "Email git wajib diisi.";
+  if (value.length > 320) return "Email git maksimal 320 karakter.";
+  if (/[\0\r\n]/.test(value)) return "Email git mengandung karakter tidak valid.";
+  if (value.startsWith("-")) return "Email git tidak boleh diawali strip.";
+  if (!/^[^\s@]+@[^\s@]+$/.test(value)) return "Format email git tidak valid.";
+  return "";
+}
+
+function openGitIdentity() {
+  if (state.busy || !state.repoRoot) return;
+  if (el["git-dialog"].open) {
+    el["git-name"].focus();
+    return;
+  }
+  el["git-form"].reset();
+  showFormError("git", "");
+  el["git-name"].value = state.gitIdentity.name || "";
+  el["git-email"].value = state.gitIdentity.email || "";
+  el["git-submit"].disabled = false;
+  el["git-dialog"].showModal();
+  el["git-name"].focus();
+}
+
+async function submitGitIdentity(event) {
+  event.preventDefault();
+  if (state.busy) return;
+  showFormError("git", "");
+
+  const name = el["git-name"].value.trim();
+  const email = el["git-email"].value.trim();
+  const nameIssue = gitNameError(name);
+  const emailIssue = gitEmailError(email);
+  if (nameIssue || emailIssue) {
+    showFormError("git", nameIssue || emailIssue);
+    (nameIssue ? el["git-name"] : el["git-email"]).focus();
+    return;
+  }
+
+  setBusy(true, "Menyimpan identitas git...");
+  try {
+    const result = await api.setGitIdentity({ name, email });
+    if (!result.ok) {
+      showFormError("git", result.error);
+      showStatusFromError(result.error);
+      return;
+    }
+    state.gitIdentity = result.identity || { name, email, configured: true };
+    renderGitIdentityButton();
+    el["git-dialog"].close();
+    setStatus("Identitas git disimpan.", "success");
+  } catch (error) {
+    showFormError("git", error.message);
+    showStatusFromError(error.message);
+  } finally {
+    setBusy(false);
+  }
 }
 
 function openAdd() {
@@ -362,6 +471,11 @@ async function submitAdd(event) {
 
   const commit = el["add-commit"].checked;
   const push = commit && el["add-push"].checked;
+  if (commit && !state.gitIdentity.configured) {
+    showFormError("add", "Identitas git belum diset. Atur dulu.");
+    openGitIdentity();
+    return;
+  }
   setBusy(true, `Menambah situs ${label}...`);
   setLogVisible(true);
   try {
@@ -424,6 +538,11 @@ async function submitDelete(event) {
   showFormError("delete", "");
   const commit = el["delete-commit"].checked;
   const push = commit && el["delete-push"].checked;
+  if (commit && !state.gitIdentity.configured) {
+    showFormError("delete", "Identitas git belum diset. Atur dulu.");
+    openGitIdentity();
+    return;
+  }
   setBusy(true, `Menghapus situs ${site.label}...`);
   setLogVisible(true);
   try {
@@ -528,7 +647,9 @@ function bindEvents() {
   el["choose-repo-empty"].addEventListener("click", chooseRepo);
   el.refresh.addEventListener("click", syncRepo);
   el["open-add"].addEventListener("click", openAdd);
+  el["git-identity"].addEventListener("click", openGitIdentity);
   el["add-form"].addEventListener("submit", submitAdd);
+  el["git-form"].addEventListener("submit", submitGitIdentity);
   el["delete-form"].addEventListener("submit", submitDelete);
   el["add-commit"].addEventListener("change", syncAddOptions);
   el["delete-commit"].addEventListener("change", syncDeleteOptions);
@@ -562,7 +683,7 @@ function bindEvents() {
     });
   }
 
-  for (const dialog of [el["add-dialog"], el["delete-dialog"]]) {
+  for (const dialog of [el["add-dialog"], el["git-dialog"], el["delete-dialog"]]) {
     dialog.addEventListener("cancel", (event) => {
       if (state.busy) event.preventDefault();
     });
@@ -590,7 +711,9 @@ function bindEvents() {
         ? "Menyinkronkan repo..."
         : kind === "add"
           ? `Menambah situs ${label}...`
-          : `Menghapus situs ${label}...`;
+          : kind === "identity"
+            ? "Menyimpan identitas git..."
+            : `Menghapus situs ${label}...`;
     setBusy(true, message);
     setLogVisible(true);
   });

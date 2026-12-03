@@ -29,7 +29,10 @@
         <span id="repo-path" class="repo-path">Belum dipilih</span>
       </p>
     </div>
-    <button id="choose-repo" class="button" type="button">Pilih folder repo</button>
+    <div class="topbar-actions">
+      <button id="git-identity" class="button" type="button">Identitas git</button>
+      <button id="choose-repo" class="button" type="button">Pilih folder repo</button>
+    </div>
   </header>
 
   <main id="workspace" class="workspace" hidden>
@@ -149,6 +152,39 @@
     <footer class="dialog-actions">
       <button class="button" type="button" data-close="add-dialog">Batal</button>
       <button id="add-submit" class="button primary" type="submit">Tambah situs</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="git-dialog" class="dialog">
+  <form id="git-form" class="form" novalidate>
+    <header class="dialog-head">
+      <h2>Identitas git</h2>
+      <button class="button icon-button small" type="button" data-close="git-dialog" title="Tutup">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        <span class="sr-only">Tutup</span>
+      </button>
+    </header>
+
+    <p class="form-note">Identitas disimpan sebagai konfigurasi git global (<code>user.name</code> dan <code>user.email</code>) untuk mesin ini, lalu dipakai saat commit.</p>
+
+    <div class="field">
+      <label for="git-name">Nama git</label>
+      <input id="git-name" name="name" type="text" autocomplete="name" spellcheck="false" maxlength="255" required>
+      <p class="field-hint">Nama yang tampil sebagai penulis commit.</p>
+    </div>
+
+    <div class="field">
+      <label for="git-email">Email git</label>
+      <input id="git-email" name="email" type="text" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="320" required>
+      <p class="field-hint">Alamat email yang dipakai untuk commit.</p>
+    </div>
+
+    <p id="git-error" class="form-error" role="alert" hidden></p>
+
+    <footer class="dialog-actions">
+      <button class="button" type="button" data-close="git-dialog">Batal</button>
+      <button id="git-submit" class="button primary" type="submit">Simpan identitas</button>
     </footer>
   </form>
 </dialog>

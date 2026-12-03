@@ -5,7 +5,14 @@ const path = require("path");
 const { createRunner } = require("./runner");
 const { addRoute, parseRouteBlocks, removeRoute, routePattern } = require("./routes");
 const { parseGitmodulesList, labelFromPath, SITES_PREFIX } = require("./gitmodules");
-const { ValidationError, validateBranch, validateLabel, validateRepoUrl } = require("./labels");
+const {
+  ValidationError,
+  validateBranch,
+  validateGitEmail,
+  validateGitName,
+  validateLabel,
+  validateRepoUrl,
+} = require("./labels");
 
 class OperationError extends Error {
   constructor(message, details = {}) {
@@ -147,6 +154,27 @@ class SiteManager {
       }
       throw error;
     }
+  }
+
+  async readGitIdentity() {
+    const read = async (key) => {
+      try {
+        const { stdout } = await this.run("git", ["config", "--get", key], { quiet: true });
+        return cleanOutput(stdout);
+      } catch {
+        return "";
+      }
+    };
+    const [name, email] = await Promise.all([read("user.name"), read("user.email")]);
+    return { name, email, configured: Boolean(name && email) };
+  }
+
+  async setGitIdentity(input = {}) {
+    const name = validateGitName(input.name);
+    const email = validateGitEmail(input.email);
+    await this.run("git", ["config", "--global", "user.name", name], { quiet: true });
+    await this.run("git", ["config", "--global", "user.email", email], { quiet: true });
+    return this.readGitIdentity();
   }
 
   async assertCommitIdentity() {

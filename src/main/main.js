@@ -103,8 +103,12 @@ function gitVersion() {
 
 async function describeRepo(repoRoot) {
   const manager = new SiteManager(repoRoot);
-  const [data, git] = await Promise.all([manager.listSites(), gitVersion()]);
-  return { ok: true, ...data, gitVersion: git };
+  const [data, git, gitIdentity] = await Promise.all([
+    manager.listSites(),
+    gitVersion(),
+    manager.readGitIdentity(),
+  ]);
+  return { ok: true, ...data, gitVersion: git, gitIdentity };
 }
 
 function send(channel, payload) {
@@ -246,6 +250,21 @@ ipcMain.handle("sites:remove", (event, payload) =>
 );
 
 ipcMain.handle("repo:sync", () => runOperation("sync", "oneworker", (manager) => manager.sync()));
+
+ipcMain.handle("git:identity", async () => {
+  try {
+    const manager = new SiteManager(activeRepo());
+    return { ok: true, ...(await manager.readGitIdentity()) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
+ipcMain.handle("git:setIdentity", (event, payload) =>
+  runOperation("identity", "oneworker", async (manager) => ({
+    identity: await manager.setGitIdentity(payload),
+  }))
+);
 
 ipcMain.handle("operation:cancel", () => {
   if (!busy || !abortController) return { ok: true, cancelled: false };

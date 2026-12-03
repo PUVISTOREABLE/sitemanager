@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { SiteManager } = require("../src/core/manager");
+const { validateGitEmail, validateGitName } = require("../src/core/labels");
 
 const DOMAIN = "puvistoreable.web.id";
 
@@ -364,4 +365,70 @@ test("sync menolak HEAD detached", async (t) => {
   git(root, ["checkout", "-q", "--detach"]);
 
   await assert.rejects(manager.sync(), /detached/);
+});
+
+test("validasi nama dan email git", () => {
+  assert.equal(validateGitName("  Nama Test  "), "Nama Test");
+  assert.throws(() => validateGitName(""), /wajib diisi/);
+  assert.throws(() => validateGitName("Nama\nTest"), /tidak valid/);
+  assert.throws(() => validateGitName("-Nama"), /strip/);
+  assert.throws(() => validateGitName("x".repeat(256)), /255/);
+
+  assert.equal(validateGitEmail("  test@example.com  "), "test@example.com");
+  assert.throws(() => validateGitEmail(""), /wajib diisi/);
+  assert.throws(() => validateGitEmail("test@example.com\nlain"), /tidak valid/);
+  assert.throws(() => validateGitEmail("-test@example.com"), /strip/);
+  assert.throws(() => validateGitEmail("bukan-email"), /Format email/);
+  assert.throws(() => validateGitEmail(`${"x".repeat(320)}@example.com`), /320/);
+});
+
+test("identitas git global terisolasi dan divalidasi", async (t) => {
+  const { base, root } = makeFixture(t);
+  const manager = new SiteManager(root);
+  const configPath = path.join(base, "gitconfig");
+  const previousGlobal = process.env.GIT_CONFIG_GLOBAL;
+  const previousNoSystem = process.env.GIT_CONFIG_NOSYSTEM;
+
+  process.env.GIT_CONFIG_GLOBAL = configPath;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  t.after(() => {
+    if (previousGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = previousGlobal;
+    if (previousNoSystem === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+    else process.env.GIT_CONFIG_NOSYSTEM = previousNoSystem;
+  });
+
+  git(root, ["config", "--unset", "user.name"]);
+  git(root, ["config", "--unset", "user.email"]);
+
+  assert.deepEqual(await manager.readGitIdentity(), {
+    name: "",
+    email: "",
+    configured: false,
+  });
+
+  const saved = await manager.setGitIdentity({
+    name: "Nama Test",
+    email: "test@example.com",
+  });
+  assert.deepEqual(saved, {
+    name: "Nama Test",
+    email: "test@example.com",
+    configured: true,
+  });
+  assert.deepEqual(await manager.readGitIdentity(), saved);
+
+  const raw = fs.readFileSync(configPath, "utf8");
+  assert.match(raw, /Nama Test/);
+  assert.match(raw, /test@example\.com/);
+
+  await assert.rejects(
+    manager.setGitIdentity({ name: "-Nama", email: "test@example.com" }),
+    /strip/
+  );
+  await assert.rejects(
+    manager.setGitIdentity({ name: "Nama Test", email: "bukan-email" }),
+    /Format email/
+  );
+  assert.deepEqual(await manager.readGitIdentity(), saved);
 });

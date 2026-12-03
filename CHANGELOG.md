@@ -13,6 +13,9 @@ dan [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Added
 
+- Dialog **Identitas git** untuk membaca dan menyetel `user.name`/`user.email`
+  global, dengan validasi nama/email. Operasi commit kini meminta identitas
+  diset terlebih dahulu agar tidak gagal di tengah jalan.
 - Tombol Refresh kini menarik perubahan dari origin dengan
   `git pull --ff-only origin <branch>` lalu menjalankan
   `git submodule update --init --recursive` sebelum memuat ulang daftar situs.
