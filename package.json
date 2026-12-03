@@ -5,10 +5,19 @@
   "description": "Pengelola subdomain oneworker: tambah, hapus, dan periksa situs.",
   "author": "puvistoreable",
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PUVISTOREABLE/sitemanager.git"
+  },
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/",
+    "preversion": "npm test",
+    "release:patch": "npm version patch -m \"chore(release): v%s\"",
+    "release:minor": "npm version minor -m \"chore(release): v%s\"",
+    "release:major": "npm version major -m \"chore(release): v%s\"",
+    "release:push": "git push --follow-tags",
     "dist": "electron-builder --win nsis",
     "dist:dir": "electron-builder --win dir",
     "dist:zip": "electron-builder --win zip"
@@ -27,14 +36,25 @@
       "src/**/*",
       "package.json"
     ],
+    "artifactName": "sitemanager-${version}-${arch}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "PUVISTOREABLE",
+        "repo": "sitemanager",
+        "releaseType": "release"
+      }
+    ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "nsis"
       ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "sitemanager-${version}-setup.${ext}"
     }
   }
 }

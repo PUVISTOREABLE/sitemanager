@@ -76,6 +76,30 @@ Hasil ada di `release/`. `dist` dan `dist:zip` memakai `electron-builder` untuk
 target Windows. Build lintas platform paling mudah dari Windows; di Linux,
 `dist:dir` sudah cukup untuk memastikan aplikasi terbungkus.
 
+## Rilis
+
+Versi mengikuti Semantic Versioning. Naikkan versi, buat tag, lalu push:
+
+```bash
+npm run release:patch   # 1.0.0 -> 1.0.1
+npm run release:minor   # 1.0.0 -> 1.1.0
+npm run release:major   # 1.0.0 -> 2.0.0
+npm run release:push
+```
+
+`npm run release:*` menjalankan tes dulu (`preversion`), memperbarui
+`package.json`, membuat commit `chore(release): vX.Y.Z`, dan membuat tag
+`vX.Y.Z`. `release:push` mengirim commit beserta tag.
+
+Push tag `v*` memicu `.github/workflows/release.yml`: tes dijalankan di
+`windows-latest`, tag dicocokkan dengan versi `package.json`, lalu installer
+NSIS dibangun dan dipublikasikan sebagai GitHub Release. Aset bernama
+`sitemanager-<versi>-setup.exe`.
+
+Installer tidak ditandatangani, jadi Windows SmartScreen bisa menampilkan
+peringatan. Untuk meninjau rilis sebelum terbit, ubah `build.publish[0].releaseType`
+di `package.json` dari `release` menjadi `draft`.
+
 ## Tes
 
 ```bash
