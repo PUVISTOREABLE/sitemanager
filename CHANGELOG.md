@@ -3,6 +3,17 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.0] - 2026-12-04
+
+### Added
+
+- Pemeriksaan pembaruan otomatis 5 detik setelah aplikasi dibuka, lalu setiap
+  6 jam, lewat `electron-updater` dan GitHub Releases.
+- Unduhan installer di latar belakang dengan progres di bilah status.
+- Tombol `Pasang vX.Y.Z` untuk restart dan memasang pembaruan, plus pemasangan
+  otomatis saat aplikasi ditutup.
+- Indikator versi aplikasi di bilah status.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

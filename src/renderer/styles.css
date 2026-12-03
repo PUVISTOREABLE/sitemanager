@@ -607,6 +607,33 @@ input:focus-visible,
   flex: none;
 }
 
+.version-text {
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.update-status {
+  max-width: 240px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-status[data-tone="busy"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.update-status[data-tone="success"] {
+  color: var(--ok);
+}
+
+.update-status[data-tone="error"] {
+  color: var(--danger);
+}
+
 .dialog {
   width: min(520px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);

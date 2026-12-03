@@ -1,6 +1,6 @@
 {
   "name": "site-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Pengelola subdomain oneworker: tambah, hapus, dan periksa situs.",
   "author": "puvistoreable",
@@ -56,5 +56,8 @@
       "allowToChangeInstallationDirectory": true,
       "artifactName": "sitemanager-${version}-setup.${ext}"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

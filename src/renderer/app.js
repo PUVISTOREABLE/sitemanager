@@ -18,6 +18,8 @@ const state = {
   busy: false,
   deleteSite: null,
   logVisible: false,
+  update: null,
+  updateFlashTimer: 0,
 };
 
 const el = {};
@@ -44,6 +46,8 @@ function cacheElements() {
     "log-toggle",
     "status-text",
     "statusbar",
+    "version-text",
+    "update-status",
     "cancel",
     "add-dialog",
     "add-form",
@@ -428,6 +432,77 @@ function closeDialog(dialog) {
   dialog.close();
 }
 
+function setUpdateButton(label, { disabled = false, tone = "" } = {}) {
+  const button = el["update-status"];
+  button.hidden = false;
+  button.disabled = disabled;
+  button.textContent = label;
+  if (tone) button.dataset.tone = tone;
+  else delete button.dataset.tone;
+}
+
+function renderUpdate(info) {
+  if (!info) return;
+  state.update = info;
+  const button = el["update-status"];
+  clearTimeout(state.updateFlashTimer);
+  button.title = "";
+
+  switch (info.status) {
+    case "checking":
+      setUpdateButton("Memeriksa pembaruan…", { disabled: true, tone: "busy" });
+      break;
+    case "available":
+      setUpdateButton(`Mengunduh v${info.version}…`, { disabled: true, tone: "busy" });
+      break;
+    case "downloading": {
+      const percent = Number.isFinite(info.percent) ? info.percent : 0;
+      setUpdateButton(`Mengunduh ${percent}%`, { disabled: true, tone: "busy" });
+      if (Number.isFinite(info.bytesPerSecond) && info.bytesPerSecond > 0) {
+        button.title = `${(info.bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/detik`;
+      }
+      break;
+    }
+    case "downloaded":
+      setUpdateButton(`Pasang v${info.version}`, { tone: "success" });
+      button.title = info.message || "Restart dan pasang pembaruan.";
+      break;
+    case "current":
+      setUpdateButton("Versi terbaru", { disabled: true, tone: "success" });
+      state.updateFlashTimer = setTimeout(() => {
+        if (state.update?.status === "current") button.hidden = true;
+      }, 4000);
+      break;
+    case "error":
+      setUpdateButton("Cek update gagal", { tone: "error" });
+      button.title = info.message || "";
+      break;
+    default:
+      button.hidden = true;
+  }
+}
+
+async function handleUpdateAction() {
+  const info = state.update;
+  if (!info) return;
+  if (info.status === "downloaded") {
+    const result = await api.installUpdate();
+    if (!result.ok) {
+      showStatusFromError(result.error);
+    } else if (result.cancelled) {
+      setStatus("Pembaruan ditunda; akan dipasang saat aplikasi ditutup.");
+    } else {
+      setStatus("Memasang pembaruan…", "busy");
+    }
+    return;
+  }
+  if (info.status === "error") {
+    const result = await api.checkForUpdates();
+    if (!result.ok) showStatusFromError(result.error);
+    else setStatus(result.message || "Memeriksa pembaruan…", "busy");
+  }
+}
+
 function bindEvents() {
   el["choose-repo"].addEventListener("click", chooseRepo);
   el["choose-repo-empty"].addEventListener("click", chooseRepo);
@@ -454,6 +529,7 @@ function bindEvents() {
   el["log-toggle"].addEventListener("click", () => setLogVisible(!state.logVisible));
   el["log-close"].addEventListener("click", () => setLogVisible(false));
   el["log-clear"].addEventListener("click", () => el["log-output"].replaceChildren());
+  el["update-status"].addEventListener("click", handleUpdateAction);
   el.cancel.addEventListener("click", async () => {
     setStatus("Membatalkan...", "busy");
     await api.cancel();
@@ -510,8 +586,19 @@ async function init() {
   el["add-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
   bindEvents();
 
+  api.onUpdateState(renderUpdate);
+  try {
+    renderUpdate(await api.getUpdateState());
+  } catch {
+    // Status pembaruan bersifat tambahan; kegagalannya tidak menghalangi aplikasi.
+  }
+
   try {
     const data = await api.bootstrap();
+    if (data.version) {
+      el["version-text"].textContent = `v${data.version}`;
+      el["version-text"].title = `Versi aplikasi ${data.version}`;
+    }
     applyBootstrap(data);
   } catch (error) {
     showStatusFromError(error.message);

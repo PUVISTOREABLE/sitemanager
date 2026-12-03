@@ -6,6 +6,7 @@ const path = require("path");
 const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require("electron");
 const { SiteManager } = require("../core/manager");
 const { validateLabel } = require("../core/labels");
+const updater = require("./updater");
 
 const APP_NAME = "Pengelola Situs";
 const GIT_TIMEOUT_MS = 5000;
@@ -184,20 +185,22 @@ function createWindow() {
 }
 
 ipcMain.handle("app:bootstrap", async () => {
+  const version = app.getVersion();
   try {
     const repoRoot = detectRepoRoot();
     if (!repoRoot) {
       return {
         ok: true,
+        version,
         repoRoot: null,
         gitVersion: await gitVersion(),
         message:
           "Pilih folder repo oneworker. Folder itu harus berisi wrangler.toml, src/index.js, dan public/sites.",
       };
     }
-    return await describeRepo(repoRoot);
+    return { ...(await describeRepo(repoRoot)), version };
   } catch (error) {
-    return { ok: false, error: error.message };
+    return { ok: false, version, error: error.message };
   }
 });
 
@@ -262,6 +265,33 @@ ipcMain.handle("site:open", async (event, payload) => {
   }
 });
 
+ipcMain.handle("update:state", () => updater.getState());
+
+ipcMain.handle("update:check", () => updater.checkNow());
+
+ipcMain.handle("update:install", async () => {
+  if (busy) {
+    return { ok: false, error: "Tunggu operasi selesai sebelum memasang pembaruan." };
+  }
+  const info = updater.getState();
+  if (info.status !== "downloaded") {
+    return { ok: false, error: "Belum ada pembaruan yang siap dipasang." };
+  }
+
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: "question",
+    buttons: ["Restart & pasang", "Nanti"],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    title: "Pasang pembaruan",
+    message: `${APP_NAME} ${info.version} siap dipasang.`,
+    detail: "Aplikasi akan ditutup, pembaruan dipasang, lalu aplikasi dibuka kembali.",
+  });
+  if (response !== 0) return { ok: true, cancelled: true };
+  return updater.install();
+});
+
 const hasLock = app.requestSingleInstanceLock();
 
 if (!hasLock) {
@@ -275,6 +305,7 @@ if (!hasLock) {
 
   app.whenReady().then(() => {
     createWindow();
+    updater.start({ send });
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

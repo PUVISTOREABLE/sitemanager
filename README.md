@@ -100,6 +100,27 @@ Installer tidak ditandatangani, jadi Windows SmartScreen bisa menampilkan
 peringatan. Untuk meninjau rilis sebelum terbit, ubah `build.publish[0].releaseType`
 di `package.json` dari `release` menjadi `draft`.
 
+## Pembaruan otomatis
+
+Aplikasi terpasang memeriksa rilis GitHub 5 detik setelah dibuka, lalu setiap
+6 jam. Jika ada versi lebih baru, installer diunduh di latar belakang dan
+statusnya muncul di bilah status:
+
+- `Mengunduh vX.Y.Z…` menampilkan progres unduhan,
+- `Pasang vX.Y.Z` meminta konfirmasi, lalu aplikasi restart dan memasangnya,
+- menutup aplikasi setelah unduhan selesai juga memasang pembaruan otomatis,
+- `Cek update gagal` bisa diklik untuk mencoba lagi.
+
+Auto-update hanya berjalan di build Windows terpasang (bukan `npm start`).
+Aset rilis harus bisa diakses publik: repo publik atau feed pembaruan publik.
+Repo private membutuhkan token untuk mengunduh rilis, jadi jangan pakai repo
+private tanpa feed publik. Jangan hapus `latest.yml` dan `.blockmap` dari aset
+release—`electron-updater` memakai keduanya untuk menemukan dan memverifikasi
+installer.
+
+Build 1.1.0 adalah versi pertama dengan mekanisme ini; pengguna 1.0.0 harus
+memasang 1.1.0 secara manual sekali, setelah itu pembaruan berikutnya otomatis.
+
 ## Tes
 
 ```bash
