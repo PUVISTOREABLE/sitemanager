@@ -23,5 +23,11 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Configure git for tests
+        run: |
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          git config --global protocol.file.allow always
+
       - run: npm ci
       - run: npm test
