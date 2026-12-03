@@ -3,6 +3,14 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.1] - 2026-12-04
+
+### Fixed
+
+- Workflow rilis tidak lagi gagal di Node 22: tes dijalankan lewat discovery
+  `node --test` tanpa argumen direktori.
+- Tes dipisah ke runner Linux, sedangkan build installer tetap di Windows.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added
