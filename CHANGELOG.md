@@ -5,6 +5,12 @@ dan [Semantic Versioning](https://semver.org/lang/id/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Rilis GitHub kini dibuat satu kali setelah build (`--publish never` lalu
+  `gh release create`/`upload`), sehingga tidak lagi muncul release duplikat
+  dan semua aset terkumpul dalam satu release.
+
 ### Added
 
 - Tombol Refresh kini menarik perubahan dari origin dengan
