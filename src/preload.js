@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld("siteManager", {
   chooseRepo: () => ipcRenderer.invoke("repo:choose"),
   listSites: () => ipcRenderer.invoke("sites:list"),
   addSite: (payload) => ipcRenderer.invoke("sites:add", payload),
+  editSite: (payload) => ipcRenderer.invoke("sites:edit", payload),
   removeSite: (payload) => ipcRenderer.invoke("sites:remove", payload),
   syncRepo: () => ipcRenderer.invoke("repo:sync"),
   getGitIdentity: () => ipcRenderer.invoke("git:identity"),

@@ -3,7 +3,13 @@
 const fs = require("fs/promises");
 const path = require("path");
 const { createRunner } = require("./runner");
-const { addRoute, parseRouteBlocks, removeRoute, routePattern } = require("./routes");
+const {
+  addRoute,
+  detectEol,
+  parseRouteBlocks,
+  removeRoute,
+  routePattern,
+} = require("./routes");
 const { parseGitmodulesList, labelFromPath, SITES_PREFIX } = require("./gitmodules");
 const {
   ValidationError,
@@ -33,6 +39,38 @@ async function pathExists(target) {
 
 function cleanOutput(value) {
   return value.trim();
+}
+
+/** Replaces only the matched pattern line, preserving order and EOLs. */
+function renameRoute(text, label, nextLabel, rootDomain) {
+  const oldPattern = routePattern(label, rootDomain);
+  const nextPattern = routePattern(nextLabel, rootDomain);
+  const { blocks, lines } = parseRouteBlocks(text);
+  const matches = blocks.filter((block) => block.pattern === oldPattern);
+
+  if (matches.length > 1) {
+    throw new OperationError(
+      `Ditemukan ${matches.length} route ${oldPattern}; perbaiki wrangler.toml manual dulu.`
+    );
+  }
+  if (matches.length === 0) {
+    return { ...addRoute(text, nextLabel, rootDomain), found: false };
+  }
+
+  const block = matches[0];
+  if (block.patternLine < 0) {
+    throw new OperationError(`Route ${oldPattern} tidak punya baris pattern yang bisa diubah.`);
+  }
+  const line = lines[block.patternLine];
+  const nextLine = line.replace(`"${oldPattern}"`, `"${nextPattern}"`);
+  if (nextLine === line) {
+    throw new OperationError(`Route ${oldPattern} tidak bisa diubah menjadi ${nextPattern}.`);
+  }
+
+  lines[block.patternLine] = nextLine;
+  const eol = detectEol(text);
+  const trailing = /\r?\n$/.test(text) ? eol : "";
+  return { text: `${lines.join(eol)}${trailing}`, pattern: nextPattern, found: true };
 }
 
 class SiteManager {
@@ -345,6 +383,286 @@ class SiteManager {
 
     const site = (await this.listSites()).sites.find((item) => item.label === label);
     return { site, committed, pushed };
+  }
+
+  async editSite(input = {}) {
+    await this.assertRepo();
+    const rootDomain = await this.readRootDomain();
+    const label = validateLabel(input.label, rootDomain);
+    const nextLabel = validateLabel(
+      input.nextLabel === undefined || input.nextLabel === null || input.nextLabel === ""
+        ? label
+        : input.nextLabel,
+      rootDomain
+    );
+    const repoUrl = validateRepoUrl(input.repoUrl);
+    const commit = input.commit !== false;
+    const push = commit && input.push !== false;
+
+    if (!commit && input.push) {
+      throw new ValidationError("Push butuh commit. Aktifkan commit dulu.");
+    }
+
+    if (commit) {
+      await this.assertNoStagedChanges();
+      await this.assertClean(["."]);
+      await this.assertCommitIdentity();
+    }
+
+    const sitePath = `${SITES_PREFIX}${label}`;
+    const nextPath = `${SITES_PREFIX}${nextLabel}`;
+    const target = this.abs(sitePath);
+    const nextTarget = this.abs(nextPath);
+    const pattern = routePattern(label, rootDomain);
+    const nextPattern = routePattern(nextLabel, rootDomain);
+    const modulesOld = this.abs(`.git/modules/${sitePath}`);
+    const modulesNew = this.abs(`.git/modules/${nextPath}`);
+    const renamed = nextLabel !== label;
+
+    const gitmodules = await this.readGitmodules();
+    const entry = gitmodules.find((item) => (item.path || item.sectionPath) === sitePath);
+    if (!entry) {
+      throw new OperationError(
+        `Situs ${label} tidak ditemukan di .gitmodules (${sitePath}).`
+      );
+    }
+    const sectionPath = entry.sectionPath || entry.path;
+    const urlChanged = (entry.url || "") !== repoUrl;
+
+    if (!renamed && !urlChanged) {
+      const site = (await this.listSites()).sites.find((item) => item.label === label);
+      return { site, committed: false, pushed: false, renamed: false, urlChanged: false };
+    }
+
+    const wranglerText = await this.readWrangler();
+    const { blocks } = parseRouteBlocks(wranglerText);
+    const routeMatches = blocks.filter((block) => block.pattern === pattern);
+
+    if (routeMatches.length > 1) {
+      throw new OperationError(
+        `Ditemukan ${routeMatches.length} route ${pattern}; perbaiki wrangler.toml manual dulu.`
+      );
+    }
+
+    if (renamed) {
+      if (blocks.some((block) => block.pattern === nextPattern)) {
+        throw new OperationError(`Route ${nextPattern} sudah ada di wrangler.toml.`);
+      }
+      if (gitmodules.some((item) => (item.path || item.sectionPath) === nextPath)) {
+        throw new OperationError(`Submodule ${nextPath} sudah terdaftar.`);
+      }
+      if (await pathExists(nextTarget)) {
+        throw new OperationError(`Folder ${nextPath} sudah ada.`);
+      }
+      if (await pathExists(modulesNew)) {
+        throw new OperationError(`Folder git ${modulesNew} sudah ada; hapus dulu sebelum rename.`);
+      }
+      if (!(await pathExists(target))) {
+        throw new OperationError(
+          `Folder ${sitePath} tidak ada; sinkronkan submodule sebelum rename.`
+        );
+      }
+    }
+
+    let previousGitmodules = null;
+    if (await pathExists(this.abs(".gitmodules"))) {
+      previousGitmodules = await fs.readFile(this.abs(".gitmodules"), "utf8");
+    }
+    let previousGitdir = null;
+    if (renamed && (await pathExists(path.join(target, ".git")))) {
+      previousGitdir = await fs.readFile(path.join(target, ".git"), "utf8");
+    }
+    let previousSubmoduleSha = "";
+    let previousSubmoduleBranch = "";
+    let previousSubmoduleDirty = false;
+    if (await pathExists(path.join(target, ".git"))) {
+      try {
+        previousSubmoduleSha = (
+          await this.run("git", ["rev-parse", "HEAD"], { cwd: target, quiet: true })
+        ).stdout.trim();
+        previousSubmoduleBranch = (
+          await this.run("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+            cwd: target,
+            quiet: true,
+          })
+        ).stdout.trim();
+        if (previousSubmoduleBranch === "HEAD") previousSubmoduleBranch = "";
+        const subStatus = await this.run(
+          "git",
+          ["status", "--porcelain", "--untracked-files=all"],
+          { cwd: target, quiet: true }
+        );
+        previousSubmoduleDirty = Boolean(cleanOutput(subStatus.stdout));
+      } catch {
+        previousSubmoduleSha = "";
+        previousSubmoduleBranch = "";
+      }
+    }
+
+    let committed = false;
+    let modulesMoved = false;
+
+    const rollback = async () => {
+      this.onLog({ type: "info", text: "Mengembalikan perubahan yang belum selesai..." });
+      const attempt = async (args) => {
+        try {
+          await this.run("git", args);
+        } catch {
+          // Best effort; the original error is more useful.
+        }
+      };
+
+      const resetPaths = [".gitmodules", "wrangler.toml", sitePath];
+      if (renamed) resetPaths.push(nextPath);
+      await attempt(["reset", "-q", "--", ...resetPaths]);
+      if (renamed) {
+        if ((await pathExists(nextTarget)) && !(await pathExists(target))) {
+          await fs.rename(nextTarget, target).catch(() => {});
+        }
+        if (modulesMoved) {
+          await fs
+            .mkdir(path.dirname(modulesOld), { recursive: true })
+            .then(() => fs.rename(modulesNew, modulesOld))
+            .catch(() => {});
+        }
+        if (previousGitdir !== null) {
+          await fs.writeFile(path.join(target, ".git"), previousGitdir).catch(() => {});
+        }
+      }
+      if (
+        previousSubmoduleSha &&
+        !previousSubmoduleDirty &&
+        (await pathExists(path.join(target, ".git")))
+      ) {
+        const attemptIn = async (args) => {
+          try {
+            await this.run("git", args, { cwd: target, quiet: true });
+          } catch {
+            // Best effort; the original error is more useful.
+          }
+        };
+        if (previousSubmoduleBranch) {
+          await attemptIn(["checkout", "-q", previousSubmoduleBranch]);
+        }
+        await attemptIn(["reset", "--hard", "-q", previousSubmoduleSha]);
+      }
+      await this.writeAtomic("wrangler.toml", wranglerText);
+      if (previousGitmodules !== null) {
+        await this.writeAtomic(".gitmodules", previousGitmodules);
+      } else {
+        await fs.rm(this.abs(".gitmodules"), { force: true });
+      }
+      await attempt(["reset", "-q", "--", ...resetPaths]);
+      await attempt(["submodule", "sync", "--recursive"]);
+    };
+
+    try {
+      if (renamed) {
+        await this.run("git", ["mv", "--", sitePath, nextPath]);
+
+        if (await pathExists(modulesOld)) {
+          await fs.mkdir(path.dirname(modulesNew), { recursive: true });
+          await fs.rename(modulesOld, modulesNew);
+          modulesMoved = true;
+        }
+
+        if (previousGitdir !== null) {
+          const relative = path.relative(nextTarget, modulesNew).split(path.sep).join("/");
+          await fs.writeFile(path.join(nextTarget, ".git"), `gitdir: ${relative}\n`);
+        }
+
+        await this.run("git", [
+          "config",
+          "--file",
+          ".gitmodules",
+          "--rename-section",
+          `submodule.${sectionPath}`,
+          `submodule.${nextPath}`,
+        ]);
+        await this.run("git", [
+          "config",
+          "--file",
+          ".gitmodules",
+          `submodule.${nextPath}.path`,
+          nextPath,
+        ]);
+        await this.run("git", [
+          "config",
+          "--file",
+          ".gitmodules",
+          `submodule.${nextPath}.update`,
+          "none",
+        ]);
+        try {
+          await this.run(
+            "git",
+            ["config", "--remove-section", `submodule.${sectionPath}`],
+            { quiet: true }
+          );
+        } catch {
+          // Old subsection may already be absent.
+        }
+      }
+
+      if (urlChanged) {
+        await this.run("git", [
+          "config",
+          "--file",
+          ".gitmodules",
+          `submodule.${nextPath}.url`,
+          repoUrl,
+        ]);
+      }
+
+      await this.run("git", ["submodule", "sync", "--recursive"]);
+      await this.run("git", ["submodule", "update", "--init", "--recursive"]);
+
+      const activePath = renamed ? nextPath : sitePath;
+      const activeTarget = this.abs(activePath);
+      if (!(await pathExists(path.join(activeTarget, "index.html")))) {
+        throw new OperationError(
+          `${repoUrl} tidak punya index.html di root. Repo situs harus punya index.html.`
+        );
+      }
+
+      if (renamed) {
+        const nextWrangler = renameRoute(wranglerText, label, nextLabel, rootDomain);
+        await this.writeAtomic("wrangler.toml", nextWrangler.text);
+      }
+
+      const stagePaths = [".gitmodules", "wrangler.toml", renamed ? nextPath : sitePath];
+      await this.run("git", ["add", "-A", "--", ...stagePaths]);
+
+      if (commit) {
+        await this.run("git", ["commit", "-m", `chore: ubah situs ${nextLabel}`]);
+        committed = true;
+      }
+    } catch (error) {
+      if (!committed) await rollback();
+      throw error;
+    }
+
+    let pushed = false;
+    if (push) {
+      const branchName = await this.currentBranch();
+      if (!branchName) {
+        throw new OperationError(
+          "HEAD sedang detached; commit dibuat tetapi tidak di-push. Checkout branch lalu push manual."
+        );
+      }
+      try {
+        await this.run("git", ["push", "origin", branchName]);
+        pushed = true;
+      } catch (error) {
+        throw new OperationError(
+          `Perubahan situs ${nextLabel} sudah di-commit, tetapi push gagal. Setelah memperbaiki akses remote:\n  git pull --rebase origin ${branchName}\n  git push origin ${branchName}\n\n${error.message}`,
+          { committed: true, cause: error }
+        );
+      }
+    }
+
+    const site = (await this.listSites()).sites.find((item) => item.label === nextLabel);
+    return { site, committed, pushed, renamed, urlChanged };
   }
 
   async removeSite(input = {}) {

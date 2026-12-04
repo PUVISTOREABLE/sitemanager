@@ -16,8 +16,8 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="m19 6-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
-  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17.5v.5"/></symbol>
   <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M13.5 6.5l3 3"/></symbol>
 </svg>
 
 <div class="app">
@@ -35,11 +35,23 @@
     </div>
   </header>
 
+  <section id="update-banner" class="update-banner" hidden aria-live="polite">
+    <svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+    <div class="update-banner-text">
+      <p id="update-banner-title" class="update-banner-title"></p>
+      <p id="update-banner-message" class="update-banner-message"></p>
+    </div>
+    <div class="update-banner-actions">
+      <button id="update-install" class="button primary" type="button" hidden>Pasang sekarang</button>
+      <button id="update-dismiss" class="button link" type="button">Nanti</button>
+    </div>
+  </section>
+
   <main id="workspace" class="workspace" hidden>
     <div class="toolbar">
       <label class="search">
         <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-        <input id="search" type="search" placeholder="Cari label, URL, atau branch" aria-label="Cari situs" autocomplete="off" spellcheck="false">
+        <input id="search" type="search" placeholder="Cari label atau URL" aria-label="Cari situs" autocomplete="off" spellcheck="false">
         <kbd>Ctrl K</kbd>
       </label>
 
@@ -63,8 +75,6 @@
         <thead>
           <tr>
             <th scope="col">Situs</th>
-            <th scope="col" class="col-branch">Branch</th>
-            <th scope="col" class="col-status">Status</th>
             <th scope="col" class="col-actions"><span class="sr-only">Aksi</span></th>
           </tr>
         </thead>
@@ -118,8 +128,6 @@
       </button>
     </header>
 
-    <p class="form-note">Repo dipasang sebagai submodule di <code id="add-path-note">public/sites/&lt;label&gt;</code>. Route ditambahkan ke <code>wrangler.toml</code>.</p>
-
     <div class="field">
       <label for="add-label">Label subdomain</label>
       <div class="input-affix">
@@ -132,20 +140,7 @@
     <div class="field">
       <label for="add-url">URL repo</label>
       <input id="add-url" name="repoUrl" type="text" autocomplete="off" spellcheck="false" placeholder="git@github.com:USER/REPO.git" required>
-      <p class="field-hint">Pakai URL SSH yang sudah punya akses dari mesin ini.</p>
     </div>
-
-    <div class="field">
-      <label for="add-branch">Branch <span class="optional">opsional</span></label>
-      <input id="add-branch" name="branch" type="text" autocomplete="off" spellcheck="false" placeholder="main">
-      <p class="field-hint">Kosongkan untuk memakai branch default repo.</p>
-    </div>
-
-    <fieldset class="options">
-      <legend>Setelah perubahan</legend>
-      <label class="check"><input id="add-commit" type="checkbox" checked> Commit <code>feat: situs &lt;label&gt;</code></label>
-      <label class="check"><input id="add-push" type="checkbox" checked> Push ke origin</label>
-    </fieldset>
 
     <p id="add-error" class="form-error" role="alert" hidden></p>
 
@@ -205,27 +200,49 @@
       <div><dt>Repo</dt><dd id="delete-url"></dd></div>
     </dl>
 
-    <p class="warning">
-      <svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg>
-      <span>Folder submodule dan entri <code>.gitmodules</code> dihapus, route dihapus dari <code>wrangler.toml</code>, lalu perubahan di-commit dan di-push sesuai pilihan di bawah.</span>
-    </p>
-
     <div class="field">
       <label for="delete-confirm">Ketik <code id="delete-confirm-label"></code> untuk mengonfirmasi</label>
       <input id="delete-confirm" type="text" autocomplete="off" spellcheck="false" autocapitalize="none">
     </div>
-
-    <fieldset class="options">
-      <legend>Setelah penghapusan</legend>
-      <label class="check"><input id="delete-commit" type="checkbox" checked> Commit <code>chore: hapus situs &lt;label&gt;</code></label>
-      <label class="check"><input id="delete-push" type="checkbox" checked> Push ke origin</label>
-    </fieldset>
 
     <p id="delete-error" class="form-error" role="alert" hidden></p>
 
     <footer class="dialog-actions">
       <button class="button" type="button" data-close="delete-dialog">Batal</button>
       <button id="delete-submit" class="button danger" type="submit" disabled>Hapus situs</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="edit-dialog" class="dialog">
+  <form id="edit-form" class="form" novalidate>
+    <header class="dialog-head">
+      <h2>Ubah situs</h2>
+      <button class="button icon-button small" type="button" data-close="edit-dialog" title="Tutup">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        <span class="sr-only">Tutup</span>
+      </button>
+    </header>
+
+    <div class="field">
+      <label for="edit-label">Label subdomain</label>
+      <div class="input-affix">
+        <input id="edit-label" name="label" type="text" inputmode="latin" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="63" required>
+        <span id="edit-suffix" class="affix"></span>
+      </div>
+      <p class="field-hint">Huruf kecil, angka, atau strip. Tidak diawali atau diakhiri strip.</p>
+    </div>
+
+    <div class="field">
+      <label for="edit-url">URL repo</label>
+      <input id="edit-url" name="repoUrl" type="text" autocomplete="off" spellcheck="false" required>
+    </div>
+
+    <p id="edit-error" class="form-error" role="alert" hidden></p>
+
+    <footer class="dialog-actions">
+      <button class="button" type="button" data-close="edit-dialog">Batal</button>
+      <button id="edit-submit" class="button primary" type="submit">Simpan</button>
     </footer>
   </form>
 </dialog>

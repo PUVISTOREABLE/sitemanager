@@ -367,6 +367,206 @@ test("sync menolak HEAD detached", async (t) => {
   await assert.rejects(manager.sync(), /detached/);
 });
 
+test("edit URL saja memperbarui .gitmodules dan commit", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "kopi-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+  assert.match(fs.readFileSync(path.join(root, ".gitmodules"), "utf8"), /\/source-kopi$/m);
+
+  const result = await manager.editSite({
+    label: "kopi",
+    repoUrl: nextSource,
+    commit: true,
+    push: false,
+  });
+
+  assert.equal(result.renamed, false);
+  assert.equal(result.urlChanged, true);
+  assert.equal(result.committed, true);
+  assert.equal(result.pushed, false);
+  assert.equal(result.site.label, "kopi");
+
+  const gitmodules = fs.readFileSync(path.join(root, ".gitmodules"), "utf8");
+  assert.match(gitmodules, /\/source-kopi-baru$/m);
+  assert.doesNotMatch(gitmodules, /\/source-kopi$/m);
+  assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs kopi");
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+  assert.equal(
+    fs.existsSync(path.join(root, "public", "sites", "kopi", "index.html")),
+    true
+  );
+});
+
+test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "teh-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+
+  const result = await manager.editSite({
+    label: "kopi",
+    nextLabel: "teh",
+    repoUrl: nextSource,
+    commit: true,
+    push: false,
+  });
+
+  assert.equal(result.renamed, true);
+  assert.equal(result.urlChanged, true);
+  assert.equal(result.committed, true);
+  assert.equal(result.site.label, "teh");
+  assert.equal(result.site.path, "public/sites/teh");
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "kopi")), false);
+  assert.equal(
+    fs.existsSync(path.join(root, "public", "sites", "teh", "index.html")),
+    true
+  );
+
+  const gitmodules = fs.readFileSync(path.join(root, ".gitmodules"), "utf8");
+  assert.match(gitmodules, /\[submodule "public\/sites\/teh"\]/);
+  assert.match(gitmodules, /path = public\/sites\/teh/);
+  assert.match(gitmodules, /\/source-teh-baru$/m);
+  assert.doesNotMatch(gitmodules, /public\/sites\/kopi/);
+
+  const wrangler = fs.readFileSync(path.join(root, "wrangler.toml"), "utf8");
+  assert.match(wrangler, /pattern = "teh\.puvistoreable\.web\.id\/\*"/);
+  assert.doesNotMatch(wrangler, /pattern = "kopi\.puvistoreable\.web\.id\/\*"/);
+
+  assert.doesNotThrow(() => git(root, ["submodule", "status"]));
+  assert.match(git(root, ["submodule", "status"]), / public\/sites\/teh(?: |$)/m);
+  assert.equal(
+    fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "teh")),
+    true
+  );
+  assert.equal(
+    fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "kopi")),
+    false
+  );
+  assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs teh");
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
+test("edit menolak working tree kotor", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const manager = new SiteManager(root);
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+  fs.appendFileSync(path.join(root, "README.md"), "perubahan lokal\n");
+
+  await assert.rejects(
+    manager.editSite({ label: "kopi", repoUrl: source, commit: true, push: false }),
+    /perubahan lokal/
+  );
+});
+
+test("edit menolak label/route baru yang sudah dipakai", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const other = makeSiteSource(base, "my-kopi");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+  await manager.addSite({
+    label: "my-kopi",
+    repoUrl: other,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+
+  await assert.rejects(
+    manager.editSite({
+      label: "kopi",
+      nextLabel: "my-kopi",
+      repoUrl: source,
+      commit: true,
+      push: false,
+    }),
+    /sudah ada/
+  );
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "kopi")), true);
+});
+
+test("edit menolak situs yang tidak terdaftar", async (t) => {
+  const { root } = makeFixture(t);
+  const manager = new SiteManager(root);
+
+  await assert.rejects(
+    manager.editSite({
+      label: "tidak-ada",
+      repoUrl: "https://example.com/situs.git",
+      commit: false,
+      push: false,
+    }),
+    /tidak ditemukan/
+  );
+});
+
+test("edit push gagal tetap menyimpan commit", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "kopi-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+
+  await assert.rejects(
+    manager.editSite({
+      label: "kopi",
+      repoUrl: nextSource,
+      commit: true,
+      push: true,
+    }),
+    /push gagal/
+  );
+  assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs kopi");
+  assert.match(
+    fs.readFileSync(path.join(root, ".gitmodules"), "utf8"),
+    /\/source-kopi-baru$/m
+  );
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
 test("validasi nama dan email git", () => {
   assert.equal(validateGitName("  Nama Test  "), "Nama Test");
   assert.throws(() => validateGitName(""), /wajib diisi/);

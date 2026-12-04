@@ -3,11 +3,6 @@
 const api = window.siteManager;
 const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_LOG_NODES = 4000;
-const STATUS_LABELS = {
-  ready: "Siap",
-  "not-checked-out": "Folder kosong",
-  "missing-route": "Route hilang",
-};
 
 const state = {
   repoRoot: null,
@@ -17,9 +12,11 @@ const state = {
   query: "",
   busy: false,
   deleteSite: null,
+  editSite: null,
   logVisible: false,
   update: null,
   updateFlashTimer: 0,
+  updateBannerDismissed: "",
   gitIdentity: { name: "", email: "", configured: false },
 };
 
@@ -50,16 +47,17 @@ function cacheElements() {
     "statusbar",
     "version-text",
     "update-status",
+    "update-banner",
+    "update-banner-title",
+    "update-banner-message",
+    "update-install",
+    "update-dismiss",
     "cancel",
     "add-dialog",
     "add-form",
     "add-label",
     "add-suffix",
-    "add-path-note",
     "add-url",
-    "add-branch",
-    "add-commit",
-    "add-push",
     "add-error",
     "add-submit",
     "git-dialog",
@@ -75,10 +73,15 @@ function cacheElements() {
     "delete-url",
     "delete-confirm",
     "delete-confirm-label",
-    "delete-commit",
-    "delete-push",
     "delete-error",
     "delete-submit",
+    "edit-dialog",
+    "edit-form",
+    "edit-label",
+    "edit-suffix",
+    "edit-url",
+    "edit-error",
+    "edit-submit",
   ]) {
     el[id] = document.getElementById(id);
   }
@@ -102,8 +105,12 @@ function setBusy(value, message) {
   el["git-identity"].disabled = value;
   el["git-submit"].disabled = value;
   el["add-submit"].disabled = value || !el["add-form"].checkValidity();
+  el["edit-submit"].disabled = value;
   el["delete-submit"].disabled =
     value || !state.deleteSite || el["delete-confirm"].value.trim() !== state.deleteSite.label;
+  for (const button of el["site-rows"].querySelectorAll(".row-action.edit")) {
+    button.disabled = value;
+  }
   if (value && message) setStatus(message, "busy");
 }
 
@@ -195,15 +202,11 @@ function applyBootstrap(data) {
   renderSites();
 }
 
-function statusText(site) {
-  return STATUS_LABELS[site.status] || site.status;
-}
-
 function renderSites() {
   const query = state.query.trim().toLowerCase();
   const visible = state.sites.filter((site) => {
     if (!query) return true;
-    return [site.label, site.domain, site.url, site.branch, site.path]
+    return [site.label, site.domain, site.url, site.path]
       .join(" ")
       .toLowerCase()
       .includes(query);
@@ -225,22 +228,18 @@ function renderSites() {
     repo.title = site.url || site.path;
     siteCell.append(domain, repo);
 
-    const branchCell = document.createElement("td");
-    const branch = document.createElement("span");
-    branch.className = "branch-name";
-    branch.textContent = site.branch || "default";
-    branch.title = site.branch ? `Branch ${site.branch}` : "Branch default repo";
-    branchCell.append(branch);
-
-    const statusCell = document.createElement("td");
-    const status = document.createElement("span");
-    status.className = `status ${site.status}`;
-    status.textContent = statusText(site);
-    statusCell.append(status);
-
     const actionCell = document.createElement("td");
     const actions = document.createElement("div");
     actions.className = "row-actions";
+
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "button row-action edit";
+    edit.title = `Ubah ${site.label}`;
+    edit.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Ubah</span>';
+    edit.addEventListener("click", () => openEdit(site));
+    edit.disabled = state.busy;
 
     const open = document.createElement("button");
     open.type = "button";
@@ -258,9 +257,9 @@ function renderSites() {
       '<svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Hapus</span>';
     remove.addEventListener("click", () => openDelete(site));
 
-    actions.append(open, remove);
+    actions.append(edit, open, remove);
     actionCell.append(actions);
-    tr.append(siteCell, branchCell, statusCell, actionCell);
+    tr.append(siteCell, actionCell);
     rows.append(tr);
   }
 
@@ -441,17 +440,9 @@ function openAdd() {
   el["add-form"].reset();
   showFormError("add", "");
   el["add-suffix"].textContent = `.${state.rootDomain}`;
-  el["add-path-note"].textContent = "public/sites/<label>";
-  el["add-push"].disabled = false;
   el["add-submit"].disabled = false;
   el["add-dialog"].showModal();
   el["add-label"].focus();
-}
-
-function syncAddOptions() {
-  const commit = el["add-commit"].checked;
-  if (!commit) el["add-push"].checked = false;
-  el["add-push"].disabled = !commit || state.busy;
 }
 
 async function submitAdd(event) {
@@ -461,7 +452,6 @@ async function submitAdd(event) {
 
   const label = el["add-label"].value.trim();
   const repoUrl = el["add-url"].value.trim();
-  const branch = el["add-branch"].value.trim();
   const error = labelError(label) || (!repoUrl ? "URL repo wajib diisi." : "");
   if (error) {
     showFormError("add", error);
@@ -469,9 +459,7 @@ async function submitAdd(event) {
     return;
   }
 
-  const commit = el["add-commit"].checked;
-  const push = commit && el["add-push"].checked;
-  if (commit && !state.gitIdentity.configured) {
+  if (!state.gitIdentity.configured) {
     showFormError("add", "Identitas git belum diset. Atur dulu.");
     openGitIdentity();
     return;
@@ -479,7 +467,7 @@ async function submitAdd(event) {
   setBusy(true, `Menambah situs ${label}...`);
   setLogVisible(true);
   try {
-    const result = await api.addSite({ label, repoUrl, branch, commit, push });
+    const result = await api.addSite({ label, repoUrl, branch: "", commit: true, push: true });
     if (!result.ok) {
       showFormError("add", result.error);
       showStatusFromError(result.error);
@@ -505,19 +493,10 @@ function openDelete(site) {
   el["delete-url"].textContent = site.url || "belum tercatat";
   el["delete-confirm-label"].textContent = site.label;
   el["delete-confirm"].value = "";
-  el["delete-commit"].checked = true;
-  el["delete-push"].checked = true;
-  el["delete-push"].disabled = false;
   el["delete-submit"].disabled = true;
   showFormError("delete", "");
   el["delete-dialog"].showModal();
   el["delete-confirm"].focus();
-}
-
-function syncDeleteOptions() {
-  const commit = el["delete-commit"].checked;
-  if (!commit) el["delete-push"].checked = false;
-  el["delete-push"].disabled = !commit || state.busy;
 }
 
 function syncDeleteConfirm() {
@@ -536,9 +515,7 @@ async function submitDelete(event) {
   }
 
   showFormError("delete", "");
-  const commit = el["delete-commit"].checked;
-  const push = commit && el["delete-push"].checked;
-  if (commit && !state.gitIdentity.configured) {
+  if (!state.gitIdentity.configured) {
     showFormError("delete", "Identitas git belum diset. Atur dulu.");
     openGitIdentity();
     return;
@@ -546,7 +523,7 @@ async function submitDelete(event) {
   setBusy(true, `Menghapus situs ${site.label}...`);
   setLogVisible(true);
   try {
-    const result = await api.removeSite({ label: site.label, commit, push });
+    const result = await api.removeSite({ label: site.label, commit: true, push: true });
     if (!result.ok) {
       showFormError("delete", result.error);
       showStatusFromError(result.error);
@@ -560,6 +537,70 @@ async function submitDelete(event) {
     setStatus(`Situs ${site.label} dihapus${tail}.${routeNote}`, "success");
   } catch (error) {
     showFormError("delete", error.message);
+    showStatusFromError(error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function openEdit(site) {
+  if (state.busy || !state.repoRoot) return;
+  if (el["edit-dialog"].open) {
+    el["edit-label"].focus();
+    return;
+  }
+  state.editSite = site;
+  el["edit-form"].reset();
+  showFormError("edit", "");
+  el["edit-label"].value = site.label;
+  el["edit-url"].value = site.url || "";
+  el["edit-suffix"].textContent = `.${state.rootDomain}`;
+  el["edit-submit"].disabled = false;
+  el["edit-dialog"].showModal();
+  el["edit-label"].focus();
+  el["edit-label"].select();
+}
+
+async function submitEdit(event) {
+  event.preventDefault();
+  if (state.busy || !state.editSite) return;
+  const site = state.editSite;
+  showFormError("edit", "");
+
+  const nextLabel = el["edit-label"].value.trim();
+  const repoUrl = el["edit-url"].value.trim();
+  const error = labelError(nextLabel) || (!repoUrl ? "URL repo wajib diisi." : "");
+  if (error) {
+    showFormError("edit", error);
+    (labelError(nextLabel) ? el["edit-label"] : el["edit-url"]).focus();
+    return;
+  }
+  if (!state.gitIdentity.configured) {
+    showFormError("edit", "Identitas git belum diset. Atur dulu.");
+    openGitIdentity();
+    return;
+  }
+
+  setBusy(true, `Mengubah situs ${site.label}...`);
+  setLogVisible(true);
+  try {
+    const result = await api.editSite({ label: site.label, nextLabel, repoUrl });
+    if (!result.ok) {
+      showFormError("edit", result.error);
+      showStatusFromError(result.error);
+      return;
+    }
+    el["edit-dialog"].close();
+    state.editSite = null;
+    await refresh({ quiet: true });
+    const changed = [];
+    if (result.renamed) changed.push("label diganti");
+    if (result.urlChanged) changed.push("URL diperbarui");
+    const changeNote = changed.length ? ` (${changed.join(", ")})` : "";
+    const tail = result.pushed ? " dan di-push" : result.committed ? " dan di-commit" : "; perubahan siap di-commit";
+    setStatus(`Situs ${site.label} diubah${changeNote}${tail}.`, "success");
+  } catch (error) {
+    showFormError("edit", error.message);
     showStatusFromError(error.message);
   } finally {
     setBusy(false);
@@ -580,6 +621,24 @@ function setUpdateButton(label, { disabled = false, tone = "" } = {}) {
   else delete button.dataset.tone;
 }
 
+function updateBannerKey(info) {
+  return `${info.version || ""}:${info.status}`;
+}
+
+function showUpdateBanner(info, { tone = "warning", title = "", message = "" } = {}) {
+  const banner = el["update-banner"];
+  if (state.updateBannerDismissed === updateBannerKey(info)) {
+    banner.hidden = true;
+    return;
+  }
+  banner.dataset.tone = tone;
+  el["update-banner-title"].textContent = title;
+  el["update-banner-message"].textContent = message;
+  el["update-install"].hidden = info.status !== "downloaded";
+  el["update-dismiss"].hidden = false;
+  banner.hidden = false;
+}
+
 function renderUpdate(info) {
   if (!info) return;
   state.update = info;
@@ -589,13 +648,22 @@ function renderUpdate(info) {
 
   switch (info.status) {
     case "checking":
+      el["update-banner"].hidden = true;
       setUpdateButton("Memeriksa pembaruan…", { disabled: true, tone: "busy" });
       break;
     case "available":
+      showUpdateBanner(info, {
+        title: "Pembaruan tersedia",
+        message: `Mengunduh v${info.version}…`,
+      });
       setUpdateButton(`Mengunduh v${info.version}…`, { disabled: true, tone: "busy" });
       break;
     case "downloading": {
       const percent = Number.isFinite(info.percent) ? info.percent : 0;
+      showUpdateBanner(info, {
+        title: "Pembaruan tersedia",
+        message: `Mengunduh v${info.version}… ${percent}%`,
+      });
       setUpdateButton(`Mengunduh ${percent}%`, { disabled: true, tone: "busy" });
       if (Number.isFinite(info.bytesPerSecond) && info.bytesPerSecond > 0) {
         button.title = `${(info.bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/detik`;
@@ -603,20 +671,28 @@ function renderUpdate(info) {
       break;
     }
     case "downloaded":
+      showUpdateBanner(info, {
+        tone: "success",
+        title: "Pembaruan siap",
+        message: `v${info.version} siap dipasang. Akan dipasang otomatis saat aplikasi ditutup.`,
+      });
       setUpdateButton(`Pasang v${info.version}`, { tone: "success" });
       button.title = info.message || "Restart dan pasang pembaruan.";
       break;
     case "current":
+      el["update-banner"].hidden = true;
       setUpdateButton("Versi terbaru", { disabled: true, tone: "success" });
       state.updateFlashTimer = setTimeout(() => {
         if (state.update?.status === "current") button.hidden = true;
       }, 4000);
       break;
     case "error":
+      el["update-banner"].hidden = true;
       setUpdateButton("Cek update gagal", { tone: "error" });
       button.title = info.message || "";
       break;
     default:
+      el["update-banner"].hidden = true;
       button.hidden = true;
   }
 }
@@ -651,13 +727,14 @@ function bindEvents() {
   el["add-form"].addEventListener("submit", submitAdd);
   el["git-form"].addEventListener("submit", submitGitIdentity);
   el["delete-form"].addEventListener("submit", submitDelete);
-  el["add-commit"].addEventListener("change", syncAddOptions);
-  el["delete-commit"].addEventListener("change", syncDeleteOptions);
+  el["edit-form"].addEventListener("submit", submitEdit);
   el["delete-confirm"].addEventListener("input", syncDeleteConfirm);
 
+  for (const id of ["edit-label", "edit-url"]) {
+    el[id].addEventListener("input", () => showFormError("edit", ""));
+  }
+
   el["add-label"].addEventListener("input", () => {
-    const label = el["add-label"].value.trim();
-    el["add-path-note"].textContent = `public/sites/${label || "<label>"}`;
     el["add-submit"].disabled = state.busy;
     showFormError("add", "");
   });
@@ -671,6 +748,11 @@ function bindEvents() {
   el["log-close"].addEventListener("click", () => setLogVisible(false));
   el["log-clear"].addEventListener("click", () => el["log-output"].replaceChildren());
   el["update-status"].addEventListener("click", handleUpdateAction);
+  el["update-install"].addEventListener("click", handleUpdateAction);
+  el["update-dismiss"].addEventListener("click", () => {
+    if (state.update) state.updateBannerDismissed = updateBannerKey(state.update);
+    el["update-banner"].hidden = true;
+  });
   el.cancel.addEventListener("click", async () => {
     setStatus("Membatalkan...", "busy");
     await api.cancel();
@@ -683,7 +765,7 @@ function bindEvents() {
     });
   }
 
-  for (const dialog of [el["add-dialog"], el["git-dialog"], el["delete-dialog"]]) {
+  for (const dialog of [el["add-dialog"], el["git-dialog"], el["delete-dialog"], el["edit-dialog"]]) {
     dialog.addEventListener("cancel", (event) => {
       if (state.busy) event.preventDefault();
     });
@@ -711,9 +793,11 @@ function bindEvents() {
         ? "Menyinkronkan repo..."
         : kind === "add"
           ? `Menambah situs ${label}...`
-          : kind === "identity"
-            ? "Menyimpan identitas git..."
-            : `Menghapus situs ${label}...`;
+          : kind === "edit"
+            ? `Mengubah situs ${label}...`
+            : kind === "identity"
+              ? "Menyimpan identitas git..."
+              : `Menghapus situs ${label}...`;
     setBusy(true, message);
     setLogVisible(true);
   });
@@ -733,6 +817,7 @@ async function init() {
   }
 
   el["add-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
+  el["edit-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
   bindEvents();
 
   api.onUpdateState(renderUpdate);

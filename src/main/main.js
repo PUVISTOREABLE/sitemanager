@@ -245,6 +245,12 @@ ipcMain.handle("sites:add", (event, payload) =>
   runOperation("add", payload?.label, (manager) => manager.addSite(payload))
 );
 
+ipcMain.handle("sites:edit", (event, payload) =>
+  runOperation("edit", payload?.nextLabel || payload?.label, (manager) =>
+    manager.editSite(payload)
+  )
+);
+
 ipcMain.handle("sites:remove", (event, payload) =>
   runOperation("remove", payload?.label, (manager) => manager.removeSite(payload))
 );

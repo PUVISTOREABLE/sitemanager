@@ -13,6 +13,14 @@ dan [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Added
 
+- Edit situs: ubah label dan/atau URL repo submodule lewat `editSite`. Branch
+  submodule yang ada dipertahankan; rename memindahkan folder, section/path
+  `.gitmodules`, `.git/modules`, dan route `wrangler.toml` dalam satu commit
+  `chore: ubah situs <label>`. URL saja juga didukung. Commit dan push selalu
+  dijalankan otomatis; push gagal tidak membuang commit.
+- Notifikasi pembaruan berupa banner: unduhan otomatis, tombol pasang sekarang,
+  dan pemasangan otomatis saat aplikasi ditutup lalu dibuka kembali. Installer
+  NSIS mengganti instalasi lama tanpa menghapus data pengguna.
 - Dialog **Identitas git** untuk membaca dan menyetel `user.name`/`user.email`
   global, dengan validasi nama/email. Operasi commit kini meminta identitas
   diset terlebih dahulu agar tidak gagal di tengah jalan.
@@ -24,6 +32,10 @@ dan [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Changed
 
+- Form tambah, edit, dan hapus situs disederhanakan: opsi branch/commit/push
+  dihapus dan nilainya di-hardcode. Branch memakai default repo, sedangkan
+  commit dan push selalu dijalankan otomatis.
+- Kolom branch dan status dihapus dari tabel situs.
 - Ikon aplikasi baru berupa pohon domain (satu domain induk dengan tiga
   subdomain) pada latar hijau hutan, dengan satu subdomain aksen oranye.
   Menggantikan ilustrasi lama yang tidak terbaca pada ukuran 16–32 px.

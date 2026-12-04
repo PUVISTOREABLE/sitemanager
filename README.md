@@ -28,10 +28,10 @@ Tombol **Identitas git** di bilah atas membuka dialog untuk membaca dan mengisi
 global (`git config --global`) untuk mesin ini dan dipakai semua repo.
 
 Identitas wajib diset sebelum commit situs. Kalau belum lengkap, tombol
-ditandai peringatan dan operasi tambah/hapus yang meminta commit akan membuka
-dialog ini lebih dulu. Nama dan email di-trim, tidak boleh kosong, maksimal
-255/320 karakter, tidak boleh diawali strip atau berisi karakter kontrol, dan
-email harus berbentuk `nama@domain`.
+ditandai peringatan dan operasi tambah/edit/hapus akan membuka dialog ini lebih
+dulu karena semuanya selalu membuat commit. Nama dan email di-trim, tidak boleh
+kosong, maksimal 255/320 karakter, tidak boleh diawali strip atau berisi
+karakter kontrol, dan email harus berbentuk `nama@domain`.
 
 ## Tambah situs
 
@@ -40,34 +40,54 @@ Isi:
 | Field | Keterangan |
 |---|---|
 | Label | Satu label DNS. Label menjadi `<label>.puvistoreable.web.id`. |
-| URL repo | URL SSH yang bisa dibaca mesin ini, mis. `git@github.com:USER/REPO.git`. |
-| Branch | Opsional. Kosong berarti branch default repo. |
+| URL repo | URL repo situs yang bisa dibaca mesin ini, mis. `git@github.com:USER/REPO.git` atau URL HTTPS. |
+
+Branch submodule mengikuti branch default repo (perintah `git submodule add`
+dijalankan tanpa `-b`), lalu commit dan push dijalankan otomatis.
 
 Aplikasi menjalankan:
 
 ```bash
-git submodule add [-b <branch>] -- <url> public/sites/<label>
+git submodule add -- <url> public/sites/<label>
 git config -f .gitmodules submodule.public/sites/<label>.update none
 ```
 
 lalu menambahkan blok `[[routes]]` yang cocok ke `wrangler.toml`, memverifikasi
-`index.html` ada di root repo situs, dan (default) membuat commit
+`index.html` ada di root repo situs, dan langsung membuat commit
 `feat: situs <label>` serta push ke origin.
 
 Kalau salah satu langkah sebelum commit gagal, submodule, route, dan stage
 dikembalikan. Push yang gagal tidak menghapus commit; pesan errornya memuat
 perintah pull dan push manual.
 
+## Edit situs
+
+Pilih **Ubah** pada baris situs. Isi label baru (kosongkan jika tidak ingin
+rename) dan URL repo baru. Branch submodule yang sudah ada dipertahankan.
+
+Commit dan push selalu dijalankan otomatis. Push yang gagal tidak membuang
+commit; pesan errornya memuat perintah pull dan push manual.
+
+- URL saja: `.gitmodules` diperbarui, lalu `git submodule sync --recursive` dan
+  `git submodule update --init --recursive` dijalankan. `index.html` tetap
+  diverifikasi sebelum commit `chore: ubah situs <label>`.
+- Rename label: folder submodule dipindahkan, section dan `path` di
+  `.gitmodules` diperbarui, `.git/modules` ikut dipindahkan beserta pointer
+  `gitdir` submodule, route di `wrangler.toml` diganti di tempat (urutan dan
+  CRLF dipertahankan), lalu sync/update dan verifikasi `index.html`. Commit
+  memakai pesan `chore: ubah situs <label-baru>`, lalu di-push.
+
 ## Hapus situs
 
 Pilih **Hapus** pada baris situs dan ketik label persis untuk mengonfirmasi.
 Aplikasi menjalankan deinit, menghapus gitlink/folder, menghapus section
 `.gitmodules`, menghapus **route yang persis cocok** dari `wrangler.toml`, lalu
-(default) commit `chore: hapus situs <label>` dan push.
+langsung commit `chore: hapus situs <label>` dan push ke origin secara otomatis.
+Push yang gagal tidak membuang commit.
 
 Penghapusan ditolak kalau submodule masih punya perubahan lokal yang belum
-disimpan. Untuk commit, aplikasi juga menolak kalau sudah ada perubahan lain
-yang ter-stage, supaya commit tidak ikut membawa pekerjaan lain.
+disimpan. Aplikasi juga menolak kalau sudah ada perubahan lain yang ter-stage,
+supaya commit tidak ikut membawa pekerjaan lain.
 
 ## Sinkronkan repo
 
@@ -131,13 +151,20 @@ di `package.json` dari `release` menjadi `draft`.
 ## Pembaruan otomatis
 
 Aplikasi terpasang memeriksa rilis GitHub 5 detik setelah dibuka, lalu setiap
-6 jam. Jika ada versi lebih baru, installer diunduh di latar belakang dan
-statusnya muncul di bilah status:
+6 jam. Jika ada versi lebih baru, banner notifikasi muncul, installer diunduh
+otomatis di latar belakang, dan statusnya muncul di bilah status:
 
 - `Mengunduh vX.Y.Z…` menampilkan progres unduhan,
-- `Pasang vX.Y.Z` meminta konfirmasi, lalu aplikasi restart dan memasangnya,
-- menutup aplikasi setelah unduhan selesai juga memasang pembaruan otomatis,
+- tombol pasang sekarang `Pasang vX.Y.Z` meminta konfirmasi, lalu aplikasi
+  restart dan memasangnya,
+- menutup aplikasi setelah unduhan selesai juga memasang pembaruan otomatis
+  (`autoInstallOnAppQuit`), lalu membuka aplikasi kembali,
 - `Cek update gagal` bisa diklik untuk mencoba lagi.
+
+Installer adalah paket NSIS. Saat dipasang, NSIS mengganti atau menghapus
+instalasi lama di folder aplikasi; data pengguna (settings di folder
+`userData`) tidak dihapus. Tidak ada token yang ditanam di aplikasi—unduhan
+memakai aset rilis publik.
 
 Auto-update hanya berjalan di build Windows terpasang (bukan `npm start`).
 Aset rilis harus bisa diakses publik: repo publik atau feed pembaruan publik.
@@ -159,6 +186,9 @@ Tes memakai repo git sementara dan memeriksa:
 
 - tambah/hapus dua label yang berdekatan (`kopi` dan `my-kopi`) tidak saling
   menghapus route,
+- edit URL saja memperbarui `.gitmodules` dan commit `chore: ubah situs`,
+- edit rename memindahkan folder, section/path submodule, route, dan tetap
+  menyisakan submodule yang bisa dipakai (`index.html` ada),
 - commit dan working tree bersih,
 - push gagal tetap menyisakan commit,
 - penolakan working tree kotor,
@@ -174,7 +204,7 @@ src/core/routes.js       baca/tambah/hapus blok [[routes]] secara exact
 src/core/gitmodules.js   parser output git config .gitmodules
 src/core/labels.js       validasi label, branch, URL
 src/core/runner.js       spawn git dengan streaming log dan cancel
-src/core/manager.js      operasi tambah/hapus/listing
+src/core/manager.js      operasi tambah/edit/hapus/listing
 src/main/main.js         Electron main process dan IPC
 src/preload.js           bridge contextIsolation
 src/renderer/            UI (HTML, CSS, JS tanpa bundler)
