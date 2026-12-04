@@ -41,6 +41,24 @@ function cleanOutput(value) {
   return value.trim();
 }
 
+function describePushFailure(branch, error) {
+  const stderr = (error.stderr || "").trim();
+  const text = `${stderr}\n${error.message || ""}`;
+  let hint;
+  if (/non-fast-forward|fetch first|\[rejected\]|behind its remote/i.test(text)) {
+    hint = `Remote punya commit yang belum ada di lokal. Jalankan "git pull --rebase origin ${branch}" lalu push lagi.`;
+  } else if (
+    /authentication|permission denied|could not read (username|password)|terminal prompts disabled|access denied|403|repository not found/i.test(
+      text
+    )
+  ) {
+    hint = "Autentikasi ke remote gagal. Periksa kredensial, SSH key, atau akses repo lalu coba lagi.";
+  } else {
+    hint = "Periksa koneksi dan akses ke remote lalu coba lagi.";
+  }
+  return `Push ke origin/${branch} gagal. ${hint}${stderr ? `\n\n${stderr}` : ""}`;
+}
+
 /** Replaces only the matched pattern line, preserving order and EOLs. */
 function renameRoute(text, label, nextLabel, rootDomain) {
   const oldPattern = routePattern(label, rootDomain);
@@ -261,6 +279,57 @@ class SiteManager {
     const after = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
 
     return { branch, before, after, updated: before !== after, pull, submodules };
+  }
+
+  async pushToOrigin() {
+    await this.assertRepo();
+
+    const branch = await this.currentBranch();
+    if (!branch) {
+      throw new OperationError(
+        "HEAD sedang detached (tidak di branch mana pun). Checkout branch dulu sebelum push."
+      );
+    }
+
+    const head = cleanOutput(
+      (await this.run("git", ["rev-parse", "HEAD"], { quiet: true })).stdout
+    );
+
+    // No fetch here: compare against the last known origin/<branch> ref.
+    let remoteHead = "";
+    try {
+      remoteHead = cleanOutput(
+        (
+          await this.run(
+            "git",
+            ["rev-parse", "--verify", "--quiet", `origin/${branch}`],
+            { quiet: true }
+          )
+        ).stdout
+      );
+    } catch {
+      remoteHead = "";
+    }
+
+    if (remoteHead && remoteHead === head) {
+      return { branch, pushed: false, output: "" };
+    }
+
+    let result;
+    try {
+      result = await this.run("git", ["push", "origin", branch]);
+    } catch (error) {
+      throw new OperationError(describePushFailure(branch, error), {
+        branch,
+        cause: error,
+      });
+    }
+
+    return {
+      branch,
+      pushed: true,
+      output: cleanOutput(result.stderr || result.stdout),
+    };
   }
 
   async addSite(input = {}) {

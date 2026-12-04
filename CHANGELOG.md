@@ -3,6 +3,26 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+### Added
+
+- Tombol **Push** di bilah alat memanggil `SiteManager.pushToOrigin()` untuk
+  menjalankan `git push origin <branch-aktif>`. Push tidak membuat commit,
+  tidak meng-stage, tidak mengubah working tree, dan tidak pull/fetch/rebase.
+  Kalau `origin/<branch>` sudah sama dengan HEAD, push dilewati dan dilaporkan
+  tidak ada commit baru. HEAD detached ditolak; push non-fast-forward dan
+  error autentikasi dilaporkan sebagai `OperationError` berisi saran
+  `git pull --rebase` beserta stderr git.
+
+### Changed
+
+- Folder repo yang dipilih disimpan di settings aplikasi dan dipulihkan saat
+  aplikasi dibuka lagi, sehingga tidak perlu memilih ulang. Path disimpan
+  ternormalisasi (`path.resolve`), penulisan settings dibuat atomik
+  (tmp + rename), dan path tersimpan yang tidak valid jatuh ke deteksi
+  otomatis tanpa menghentikan aplikasi.
+
 ## [1.1.2] - 2026-12-04
 
 ### Fixed

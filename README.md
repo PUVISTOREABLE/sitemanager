@@ -18,8 +18,10 @@ npm start
 
 Saat pertama dibuka, pilih folder root repo `oneworker` (folder yang berisi
 `wrangler.toml`, `src/index.js`, dan `public/sites`). Kalau folder sibling
-bernama `oneworker` ada, aplikasi menemukannya sendiri. Pilihan disimpan di
-settings aplikasi.
+bernama `oneworker` ada, aplikasi menemukannya sendiri. Folder pilihan disimpan
+di settings aplikasi dan dipakai lagi saat aplikasi dibuka berikutnya, jadi
+tidak perlu memilih ulang. Kalau folder tersimpan sudah tidak valid, aplikasi
+jatuh ke deteksi otomatis tanpa berhenti.
 
 ## Identitas git
 
@@ -104,6 +106,25 @@ Sinkronisasi ditolak kalau working tree kotor (termasuk file untracked), ada
 perubahan yang sudah di-stage, atau HEAD sedang detached. Kalau branch sudah
 paling baru, aplikasi menampilkan bahwa repo sudah terbaru, tetapi submodule
 tetap diperbarui.
+
+## Push perubahan
+
+Tombol **Push** di bilah alat mengirim commit lokal branch aktif ke origin:
+
+```bash
+git push origin <branch-aktif>
+```
+
+Push hanya menjalankan `git push`. Aplikasi tidak membuat commit, tidak
+meng-stage apa pun, dan tidak mengubah working tree maupun file di repo. Push
+juga tidak menarik perubahan (`pull`/`fetch`/`rebase`). Kalau
+`origin/<branch-aktif>` sudah sama dengan HEAD lokal, aplikasi tidak menjalankan
+push dan melaporkan bahwa tidak ada commit baru.
+
+Push ditolak saat HEAD detached. Kalau remote sudah punya commit yang belum ada
+di lokal, push gagal dengan pesan yang memuat perintah
+`git pull --rebase origin <branch-aktif>`; error autentikasi juga dilaporkan
+dengan pesan yang jelas beserta stderr git.
 
 ## Autentikasi git
 
@@ -194,6 +215,10 @@ Tes memakai repo git sementara dan memeriksa:
 - penolakan working tree kotor,
 - sync menarik commit baru dari origin dan meninggalkan working tree bersih,
 - sync menolak working tree kotor dan HEAD detached,
+- push mengirim commit lokal ke bare origin, tidak mengulang push saat sudah
+  sama, dan tidak mengubah working tree,
+- push menolak HEAD detached dan melaporkan non-fast-forward dengan pesan
+  pull/rebase,
 - rollback saat repo situs tidak punya `index.html`,
 - editor route mempertahankan CRLF dan urutan properti.
 
@@ -204,7 +229,7 @@ src/core/routes.js       baca/tambah/hapus blok [[routes]] secara exact
 src/core/gitmodules.js   parser output git config .gitmodules
 src/core/labels.js       validasi label, branch, URL
 src/core/runner.js       spawn git dengan streaming log dan cancel
-src/core/manager.js      operasi tambah/edit/hapus/listing
+src/core/manager.js      operasi tambah/edit/hapus/push/listing
 src/main/main.js         Electron main process dan IPC
 src/preload.js           bridge contextIsolation
 src/renderer/            UI (HTML, CSS, JS tanpa bundler)

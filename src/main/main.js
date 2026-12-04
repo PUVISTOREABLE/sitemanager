@@ -46,18 +46,29 @@ function settingsPath() {
 function readSavedRepo() {
   try {
     const parsed = JSON.parse(fs.readFileSync(settingsPath(), "utf8"));
-    return typeof parsed.repoRoot === "string" ? parsed.repoRoot : null;
+    if (typeof parsed.repoRoot !== "string") return null;
+    const saved = parsed.repoRoot.trim();
+    return saved ? path.resolve(saved) : null;
   } catch {
     return null;
   }
 }
 
 function saveRepo(repoRoot) {
+  const target = settingsPath();
+  const temp = `${target}.tmp`;
   try {
-    fs.mkdirSync(path.dirname(settingsPath()), { recursive: true });
-    fs.writeFileSync(settingsPath(), JSON.stringify({ repoRoot }, null, 2), "utf8");
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const payload = JSON.stringify({ repoRoot: path.resolve(repoRoot) }, null, 2);
+    fs.writeFileSync(temp, payload, "utf8");
+    fs.renameSync(temp, target);
   } catch {
     // A failed settings write must not block the current session.
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      // Ignore cleanup failures.
+    }
   }
 }
 
@@ -256,6 +267,10 @@ ipcMain.handle("sites:remove", (event, payload) =>
 );
 
 ipcMain.handle("repo:sync", () => runOperation("sync", "oneworker", (manager) => manager.sync()));
+
+ipcMain.handle("repo:push", () =>
+  runOperation("push", "oneworker", (manager) => manager.pushToOrigin())
+);
 
 ipcMain.handle("git:identity", async () => {
   try {

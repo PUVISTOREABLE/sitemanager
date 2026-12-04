@@ -35,6 +35,7 @@ function cacheElements() {
     "branch-state",
     "site-count",
     "refresh",
+    "push",
     "open-add",
     "site-rows",
     "list-empty",
@@ -99,6 +100,7 @@ function setBusy(value, message) {
   state.busy = value;
   el.cancel.hidden = !value;
   el.refresh.disabled = value;
+  el.push.disabled = value;
   el["choose-repo"].disabled = value;
   el["choose-repo-empty"].disabled = value;
   el["open-add"].disabled = value;
@@ -312,6 +314,25 @@ async function syncRepo() {
     await refresh({ quiet: true });
     if (result.updated) setStatus(`Sinkron: ${result.branch} diperbarui.`, "success");
     else setStatus(`Repo sudah terbaru (${result.branch}).`, "success");
+  } catch (error) {
+    showStatusFromError(error.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function pushRepo() {
+  if (state.busy || !state.repoRoot) return;
+  setBusy(true, "Push ke origin...");
+  setLogVisible(true);
+  try {
+    const result = await api.pushRepo();
+    if (!result.ok) {
+      showStatusFromError(result.error);
+      return;
+    }
+    if (result.pushed) setStatus(`Push: ${result.branch} terkirim.`, "success");
+    else setStatus(`Tidak ada commit baru untuk di-push (${result.branch}).`, "success");
   } catch (error) {
     showStatusFromError(error.message);
   } finally {
@@ -722,6 +743,7 @@ function bindEvents() {
   el["choose-repo"].addEventListener("click", chooseRepo);
   el["choose-repo-empty"].addEventListener("click", chooseRepo);
   el.refresh.addEventListener("click", syncRepo);
+  el.push.addEventListener("click", pushRepo);
   el["open-add"].addEventListener("click", openAdd);
   el["git-identity"].addEventListener("click", openGitIdentity);
   el["add-form"].addEventListener("submit", submitAdd);
@@ -791,13 +813,15 @@ function bindEvents() {
     const message =
       kind === "sync"
         ? "Menyinkronkan repo..."
-        : kind === "add"
-          ? `Menambah situs ${label}...`
-          : kind === "edit"
-            ? `Mengubah situs ${label}...`
-            : kind === "identity"
-              ? "Menyimpan identitas git..."
-              : `Menghapus situs ${label}...`;
+        : kind === "push"
+          ? "Push ke origin..."
+          : kind === "add"
+            ? `Menambah situs ${label}...`
+            : kind === "edit"
+              ? `Mengubah situs ${label}...`
+              : kind === "identity"
+                ? "Menyimpan identitas git..."
+                : `Menghapus situs ${label}...`;
     setBusy(true, message);
     setLogVisible(true);
   });

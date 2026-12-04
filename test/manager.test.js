@@ -6,7 +6,7 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { SiteManager } = require("../src/core/manager");
+const { OperationError, SiteManager } = require("../src/core/manager");
 const { validateGitEmail, validateGitName } = require("../src/core/labels");
 
 const DOMAIN = "puvistoreable.web.id";
@@ -631,4 +631,59 @@ test("identitas git global terisolasi dan divalidasi", async (t) => {
     /Format email/
   );
   assert.deepEqual(await manager.readGitIdentity(), saved);
+});
+
+test("push mengirim commit lokal ke origin tanpa mengubah working tree", async (t) => {
+  allowFileProtocol(t);
+  const { origin, root } = makeRemoteFixture(t);
+  const manager = new SiteManager(root);
+
+  fs.writeFileSync(path.join(root, "README.md"), "versi push\n");
+  git(root, ["add", "README.md"]);
+  git(root, ["commit", "-qm", "siap push"]);
+
+  const first = await manager.pushToOrigin();
+  assert.equal(first.pushed, true);
+  assert.equal(first.branch, "main");
+  assert.equal(typeof first.output, "string");
+  assert.equal(git(origin, ["rev-parse", "main"]), git(root, ["rev-parse", "HEAD"]));
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+
+  const second = await manager.pushToOrigin();
+  assert.deepEqual(second, { branch: "main", pushed: false, output: "" });
+});
+
+test("push menolak HEAD detached", async (t) => {
+  allowFileProtocol(t);
+  const { root } = makeRemoteFixture(t);
+  const manager = new SiteManager(root);
+  git(root, ["checkout", "-q", "--detach"]);
+
+  await assert.rejects(manager.pushToOrigin(), /detached/);
+});
+
+test("push non-fast-forward dilaporkan dengan pesan jelas", async (t) => {
+  allowFileProtocol(t);
+  const { base, origin, root } = makeRemoteFixture(t);
+  const manager = new SiteManager(root);
+  const peer = clonePeer(base, origin);
+
+  fs.writeFileSync(path.join(peer, "README.md"), "dari peer\n");
+  git(peer, ["add", "README.md"]);
+  git(peer, ["commit", "-qm", "peer"]);
+  git(peer, ["push", "-q", "origin", "main"]);
+
+  fs.writeFileSync(path.join(root, "README.md"), "dari lokal\n");
+  git(root, ["add", "README.md"]);
+  git(root, ["commit", "-qm", "lokal"]);
+
+  await assert.rejects(manager.pushToOrigin(), (error) => {
+    assert.ok(error instanceof OperationError);
+    assert.match(error.message, /Push ke origin\/main gagal/);
+    assert.match(error.message, /pull --rebase origin main/);
+    return true;
+  });
+
+  assert.notEqual(git(origin, ["rev-parse", "main"]), git(root, ["rev-parse", "HEAD"]));
+  assert.equal(git(root, ["rev-parse", "HEAD"]), git(root, ["rev-parse", "main"]));
 });
