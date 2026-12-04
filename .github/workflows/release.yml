@@ -73,7 +73,7 @@ jobs:
               --title "Pengelola Situs ${tag#v}" --generate-notes
 
           shopt -s nullglob
-          files=(release/*.exe release/*.yml release/*.blockmap)
+          files=(release/*.exe release/latest.yml release/*.blockmap)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::error::Tidak ada aset rilis di release/"
             exit 1
@@ -88,6 +88,6 @@ jobs:
           name: installer-${{ github.ref_name }}
           path: |
             release/*.exe
-            release/*.yml
+            release/latest.yml
             release/*.blockmap
           if-no-files-found: warn
