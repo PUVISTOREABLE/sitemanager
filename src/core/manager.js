@@ -193,8 +193,11 @@ class SiteManager {
       { quiet: true }
     );
     if (cleanOutput(stdout)) {
+      const described = existing.map((relative) =>
+        relative === "." ? "seluruh repo" : relative
+      );
       throw new OperationError(
-        `Masih ada perubahan lokal pada ${existing.join(", ")}. Commit atau simpan dulu sebelum mengubah situs.${extraMessage ? `\n${extraMessage}` : ""}`
+        `Masih ada perubahan lokal pada ${described.join(", ")}. Commit atau simpan dulu sebelum mengubah situs.${extraMessage ? `\n${extraMessage}` : ""}`
       );
     }
   }
@@ -472,14 +475,16 @@ class SiteManager {
       throw new ValidationError("Push butuh commit. Aktifkan commit dulu.");
     }
 
+    const sitePath = `${SITES_PREFIX}${label}`;
+    const nextPath = `${SITES_PREFIX}${nextLabel}`;
+
     if (commit) {
       await this.assertNoStagedChanges();
-      await this.assertClean(["."]);
+      // Only changes touching the edited site (or the files that record it) block an edit.
+      await this.assertClean([".gitmodules", "wrangler.toml", sitePath]);
       await this.assertCommitIdentity();
     }
 
-    const sitePath = `${SITES_PREFIX}${label}`;
-    const nextPath = `${SITES_PREFIX}${nextLabel}`;
     const target = this.abs(sitePath);
     const nextTarget = this.abs(nextPath);
     const pattern = routePattern(label, rootDomain);

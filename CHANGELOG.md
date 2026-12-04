@@ -17,6 +17,10 @@ dan [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Changed
 
+- Edit situs hanya menolak perubahan lokal pada path yang disentuh operasi
+  (`wrangler.toml`, `.gitmodules`, dan folder submodule situs yang diedit).
+  Perubahan tak terkait di root tidak lagi memblokir edit dan tidak ikut
+  ter-commit. Sinkronisasi tetap menolak working tree kotor secara penuh.
 - Folder repo yang dipilih disimpan di settings aplikasi dan dipulihkan saat
   aplikasi dibuka lagi, sehingga tidak perlu memilih ulang. Path disimpan
   ternormalisasi (`path.resolve`), penulisan settings dibuat atomik

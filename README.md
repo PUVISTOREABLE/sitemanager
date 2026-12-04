@@ -70,6 +70,13 @@ rename) dan URL repo baru. Branch submodule yang sudah ada dipertahankan.
 Commit dan push selalu dijalankan otomatis. Push yang gagal tidak membuang
 commit; pesan errornya memuat perintah pull dan push manual.
 
+Pemeriksaan working tree kotor untuk edit hanya mencakup path yang disentuh
+operasi ini: `.gitmodules`, `wrangler.toml`, dan folder `public/sites/<label>`
+yang diedit (termasuk isi submodule-nya yang kotor). Perubahan lokal lain di
+repo — misalnya file untracked atau hasil suntingan di root — tidak menghalangi
+edit dan tidak ikut ter-commit. Pemeriksaan yang sama dipakai saat menghapus
+situs. Sinkronisasi tetap menolak working tree kotor secara penuh.
+
 - URL saja: `.gitmodules` diperbarui, lalu `git submodule sync --recursive` dan
   `git submodule update --init --recursive` dijalankan. `index.html` tetap
   diverifikasi sebelum commit `chore: ubah situs <label>`.

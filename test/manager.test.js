@@ -465,7 +465,7 @@ test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", 
   assert.equal(git(root, ["status", "--porcelain"]), "");
 });
 
-test("edit menolak working tree kotor", async (t) => {
+test("edit menolak working tree kotor pada path terkait", async (t) => {
   allowFileProtocol(t);
   const { base, root } = makeFixture(t);
   const source = makeSiteSource(base, "kopi");
@@ -477,10 +477,62 @@ test("edit menolak working tree kotor", async (t) => {
     commit: true,
     push: false,
   });
-  fs.appendFileSync(path.join(root, "README.md"), "perubahan lokal\n");
+  fs.appendFileSync(path.join(root, "wrangler.toml"), "# perubahan lokal\n");
 
   await assert.rejects(
     manager.editSite({ label: "kopi", repoUrl: source, commit: true, push: false }),
+    /perubahan lokal/
+  );
+});
+
+test("edit berhasil saat perubahan tak terkait ada di root", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "kopi-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+  fs.writeFileSync(path.join(root, "README.md"), "catatan lokal\n");
+
+  const result = await manager.editSite({
+    label: "kopi",
+    repoUrl: nextSource,
+    commit: true,
+    push: false,
+  });
+
+  assert.equal(result.committed, true);
+  assert.equal(result.urlChanged, true);
+  assert.equal(git(root, ["show", "--name-only", "--pretty=format:", "HEAD"]), ".gitmodules");
+  assert.equal(fs.readFileSync(path.join(root, "README.md"), "utf8"), "catatan lokal\n");
+  assert.match(git(root, ["status", "--porcelain"]), /^\?\? README\.md$/m);
+});
+
+test("edit menolak submodule situs yang kotor", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "kopi-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+  fs.writeFileSync(path.join(root, "public", "sites", "kopi", "index.html"), "kotor\n");
+
+  await assert.rejects(
+    manager.editSite({ label: "kopi", repoUrl: nextSource, commit: true, push: false }),
     /perubahan lokal/
   );
 });
