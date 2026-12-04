@@ -3,7 +3,7 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
-## [Unreleased]
+## [1.1.2] - 2026-12-04
 
 ### Fixed
 
