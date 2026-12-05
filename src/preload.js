@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("siteManager", {
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   installUpdate: () => ipcRenderer.invoke("update:install"),
   getUpdateState: () => ipcRenderer.invoke("update:state"),
+  onUpdateState: (callback) => subscribe("update:state", callback),
   onLog: (callback) => subscribe("operation:log", callback),
   onOperationStart: (callback) => subscribe("operation:start", callback),
   onOperationEnd: (callback) => subscribe("operation:end", callback),

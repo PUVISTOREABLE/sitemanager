@@ -37,6 +37,27 @@ async function pathExists(target) {
   }
 }
 
+/**
+ * Replaces an existing file without O_CREAT. Git for Windows marks a
+ * submodule's .git file hidden, and Node's writeFile (O_CREAT|O_TRUNC) fails
+ * with EPERM on hidden files there.
+ */
+async function replaceFile(target, content) {
+  let handle;
+  try {
+    handle = await fs.open(target, "r+");
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    handle = await fs.open(target, "w");
+  }
+  try {
+    await handle.truncate(0);
+    await handle.writeFile(content, "utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
 function cleanOutput(value) {
   return value.trim();
 }
@@ -600,7 +621,18 @@ class SiteManager {
             .catch(() => {});
         }
         if (previousGitdir !== null) {
-          await fs.writeFile(path.join(target, ".git"), previousGitdir).catch(() => {});
+          await replaceFile(path.join(target, ".git"), previousGitdir).catch(() => {});
+        }
+        const moduleConfig = path.join(
+          (await pathExists(modulesOld)) ? modulesOld : modulesNew,
+          "config"
+        );
+        if (await pathExists(moduleConfig)) {
+          const worktree = path
+            .relative(path.dirname(moduleConfig), target)
+            .split(path.sep)
+            .join("/");
+          await attempt(["config", "--file", moduleConfig, "core.worktree", worktree]);
         }
       }
       if (
@@ -642,7 +674,7 @@ class SiteManager {
 
         if (previousGitdir !== null) {
           const relative = path.relative(nextTarget, modulesNew).split(path.sep).join("/");
-          await fs.writeFile(path.join(nextTarget, ".git"), `gitdir: ${relative}\n`);
+          await replaceFile(path.join(nextTarget, ".git"), `gitdir: ${relative}\n`);
         }
 
         await this.run("git", [

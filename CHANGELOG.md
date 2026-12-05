@@ -3,6 +3,20 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.4] - 2026-12-05
+
+### Fixed
+
+- Notifikasi pembaruan tidak pernah muncul karena `preload.js` tidak
+  mengekspos `onUpdateState`; `init()` gagal sebelum membaca state pembaruan.
+  Langganan channel `update:state` kini tersedia dan banner/status pembaruan
+  kembali diperbarui.
+- Rename situs gagal di Windows dengan `EPERM` saat menulis file `.git`
+  submodule. Git for Windows menandai file itu hidden, dan `fs.writeFile`
+  dengan `O_CREAT` ditolak; penulisan kini memakai handle `r+` lalu truncate.
+  Rollback juga mengembalikan `core.worktree` submodule agar repo tidak
+  tertinggal menunjuk folder baru yang tidak ada.
+
 ## [1.1.3] - 2026-12-04
 
 ### Added

@@ -381,7 +381,7 @@ test("edit URL saja memperbarui .gitmodules dan commit", async (t) => {
     commit: true,
     push: false,
   });
-  assert.match(fs.readFileSync(path.join(root, ".gitmodules"), "utf8"), /\/source-kopi$/m);
+  assert.match(fs.readFileSync(path.join(root, ".gitmodules"), "utf8"), /[\\/]source-kopi$/m);
 
   const result = await manager.editSite({
     label: "kopi",
@@ -397,8 +397,8 @@ test("edit URL saja memperbarui .gitmodules dan commit", async (t) => {
   assert.equal(result.site.label, "kopi");
 
   const gitmodules = fs.readFileSync(path.join(root, ".gitmodules"), "utf8");
-  assert.match(gitmodules, /\/source-kopi-baru$/m);
-  assert.doesNotMatch(gitmodules, /\/source-kopi$/m);
+  assert.match(gitmodules, /[\\/]source-kopi-baru$/m);
+  assert.doesNotMatch(gitmodules, /[\\/]source-kopi$/m);
   assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs kopi");
   assert.equal(git(root, ["status", "--porcelain"]), "");
   assert.equal(
@@ -444,7 +444,7 @@ test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", 
   const gitmodules = fs.readFileSync(path.join(root, ".gitmodules"), "utf8");
   assert.match(gitmodules, /\[submodule "public\/sites\/teh"\]/);
   assert.match(gitmodules, /path = public\/sites\/teh/);
-  assert.match(gitmodules, /\/source-teh-baru$/m);
+  assert.match(gitmodules, /[\\/]source-teh-baru$/m);
   assert.doesNotMatch(gitmodules, /public\/sites\/kopi/);
 
   const wrangler = fs.readFileSync(path.join(root, "wrangler.toml"), "utf8");
@@ -463,6 +463,69 @@ test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", 
   );
   assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs teh");
   assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
+test("edit rename rollback memulihkan submodule saat commit gagal", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "teh-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+
+  const refLock = path.join(root, ".git", "refs", "heads", "main.lock");
+  fs.writeFileSync(refLock, "");
+  try {
+    await assert.rejects(
+      manager.editSite({
+        label: "kopi",
+        nextLabel: "teh",
+        repoUrl: nextSource,
+        commit: true,
+        push: false,
+      }),
+      /commit|lock/i
+    );
+  } finally {
+    fs.rmSync(refLock, { force: true });
+  }
+
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "kopi")), true);
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "teh")), false);
+  assert.equal(
+    fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "kopi")),
+    true
+  );
+  assert.equal(
+    fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "teh")),
+    false
+  );
+  assert.match(
+    fs.readFileSync(path.join(root, "public", "sites", "kopi", ".git"), "utf8"),
+    /modules\/public\/sites\/kopi/
+  );
+  assert.match(
+    fs.readFileSync(
+      path.join(root, ".git", "modules", "public", "sites", "kopi", "config"),
+      "utf8"
+    ),
+    /worktree = .*public\/sites\/kopi/
+  );
+  const gitmodules = fs.readFileSync(path.join(root, ".gitmodules"), "utf8");
+  assert.match(gitmodules, /public\/sites\/kopi/);
+  assert.doesNotMatch(gitmodules, /public\/sites\/teh/);
+  const wrangler = fs.readFileSync(path.join(root, "wrangler.toml"), "utf8");
+  assert.match(wrangler, /kopi\.puvistoreable/);
+  assert.doesNotMatch(wrangler, /teh\.puvistoreable/);
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+  assert.doesNotThrow(() => git(root, ["submodule", "status"]));
 });
 
 test("edit menolak working tree kotor pada path terkait", async (t) => {
@@ -614,7 +677,7 @@ test("edit push gagal tetap menyimpan commit", async (t) => {
   assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs kopi");
   assert.match(
     fs.readFileSync(path.join(root, ".gitmodules"), "utf8"),
-    /\/source-kopi-baru$/m
+    /[\\/]source-kopi-baru$/m
   );
   assert.equal(git(root, ["status", "--porcelain"]), "");
 });
