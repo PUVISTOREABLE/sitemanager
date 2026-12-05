@@ -35,6 +35,22 @@ dulu karena semuanya selalu membuat commit. Nama dan email di-trim, tidak boleh
 kosong, maksimal 255/320 karakter, tidak boleh diawali strip atau berisi
 karakter kontrol, dan email harus berbentuk `nama@domain`.
 
+## Pull otomatis sebelum mengubah situs
+
+Sebelum menambah, mengubah, atau menghapus situs, aplikasi menjalankan
+`git fetch --quiet origin <branch-aktif>`. Kalau remote punya commit yang belum
+ada di lokal, aplikasi langsung menjalankan:
+
+```bash
+git pull --rebase --autostash origin <branch-aktif>
+```
+
+Setelah pull berhasil, operasi dilanjutkan otomatis tanpa perlu klik tombol
+**Pull dulu oy**. Kalau pull atau rebase gagal—misalnya konflik—operasi
+dibatalkan dan error ditampilkan. Kalau pengecekan remote gagal karena offline
+atau branch belum ada di origin, operasi tetap berjalan dan kegagalan push
+dilaporkan seperti biasa.
+
 ## Tambah situs
 
 Isi:
@@ -100,46 +116,38 @@ Penghapusan ditolak kalau submodule masih punya perubahan lokal yang belum
 disimpan. Aplikasi juga menolak kalau sudah ada perubahan lain yang ter-stage,
 supaya commit tidak ikut membawa pekerjaan lain.
 
-## Sinkronkan repo dan picu deploy
+## Sinkronkan repo
 
 Tombol **Refresh** di bilah alat menarik perubahan terbaru dari origin, lalu
-menulis file bernama timestamp, membuat commit, dan push ke origin untuk
-memicu build Cloudflare. Aplikasi menjalankan:
+memuat ulang daftar situs. Aplikasi menjalankan:
 
 ```bash
 git pull --ff-only origin <branch-aktif>
 git submodule update --init --recursive
+```
+
+`--ff-only` sengaja dipakai supaya sinkronisasi tidak membuat merge commit.
+Sinkronisasi ditolak kalau working tree kotor (termasuk file untracked), ada
+perubahan yang sudah di-stage, atau HEAD sedang detached. Kalau branch sudah
+paling baru, aplikasi menampilkan bahwa repo sudah terbaru, tetapi submodule
+tetap diperbarui.
+
+## Push perubahan dan picu deploy
+
+Tombol **Push** di bilah alat menulis file bernama timestamp, membuat commit,
+lalu push ke origin untuk memicu build Cloudflare. Aplikasi menjalankan:
+
+```bash
 git add -- <timestamp>
 git commit -m "chore: trigger deploy <timestamp>"
 git push origin <branch-aktif>
 ```
 
 Nama file memakai waktu ISO dengan `:` dan `.` diganti `-`, misalnya
-`2026-12-05T02-46-31-123Z`; isinya timestamp yang sama. Setiap klik Refresh
-membuat file dan commit baru, termasuk saat branch sudah paling baru.
-`--ff-only` sengaja dipakai supaya sinkronisasi tidak membuat merge commit.
-Sinkronisasi ditolak kalau working tree kotor (termasuk file untracked), ada
-perubahan yang sudah di-stage, HEAD sedang detached, atau identitas git belum
-diset. Kalau push gagal, commit timestamp tetap tersimpan.
-
-## Push perubahan
-
-Tombol **Push** di bilah alat mengirim commit lokal branch aktif ke origin:
-
-```bash
-git push origin <branch-aktif>
-```
-
-Push hanya menjalankan `git push`. Aplikasi tidak membuat commit, tidak
-meng-stage apa pun, dan tidak mengubah working tree maupun file di repo. Push
-juga tidak menarik perubahan (`pull`/`fetch`/`rebase`). Kalau
-`origin/<branch-aktif>` sudah sama dengan HEAD lokal, aplikasi tidak menjalankan
-push dan melaporkan bahwa tidak ada commit baru.
-
-Push ditolak saat HEAD detached. Kalau remote sudah punya commit yang belum ada
-di lokal, push gagal dengan pesan yang memuat perintah
-`git pull --rebase origin <branch-aktif>`; error autentikasi juga dilaporkan
-dengan pesan yang jelas beserta stderr git.
+`2026-12-05T02-46-31-123Z`; isinya timestamp yang sama. Setiap klik Push
+membuat file dan commit baru. Push ditolak kalau HEAD detached, ada perubahan
+yang sudah di-stage, atau identitas git belum diset. Kalau push gagal, commit
+timestamp tetap tersimpan dan pesan errornya memuat perintah pull/push manual.
 
 ## Autentikasi git
 

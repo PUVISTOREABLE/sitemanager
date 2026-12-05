@@ -3,6 +3,17 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.6] - 2026-12-05
+
+### Changed
+
+- Pemicu deploy dipindahkan dari tombol **Refresh** ke tombol **Push**.
+  Refresh kembali hanya menjalankan pull dan update submodule; Push menulis
+  file timestamp, commit `chore: trigger deploy <timestamp>`, lalu push.
+- Tambah, ubah, dan hapus situs otomatis fetch dan menjalankan
+  `git pull --rebase --autostash origin <branch>` bila remote punya commit
+  baru, lalu melanjutkan operasi tanpa perlu klik tombol Pull.
+
 ## [1.1.5] - 2026-12-05
 
 ### Added

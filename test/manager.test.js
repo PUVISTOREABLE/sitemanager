@@ -343,24 +343,10 @@ test("sync menarik commit baru dari origin", async (t) => {
 
   const result = await manager.sync();
   assert.equal(result.updated, true);
-  assert.equal(result.pushed, true);
-  assert.match(result.file, /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/);
   assert.equal(result.branch, "main");
   assert.notEqual(result.before, result.after);
-  assert.match(
-    fs.readFileSync(path.join(root, result.file), "utf8"),
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/
-  );
-  assert.equal(git(origin, ["rev-parse", "main"]), result.commit);
   assert.equal(fs.readFileSync(path.join(root, "README.md"), "utf8"), "versi dua\n");
   assert.equal(git(root, ["status", "--porcelain"]), "");
-
-  const second = await manager.sync();
-  assert.equal(second.updated, false);
-  assert.equal(second.pushed, true);
-  assert.notEqual(second.file, result.file);
-  assert.equal(second.branch, "main");
-  assert.equal(git(origin, ["rev-parse", "main"]), second.commit);
 });
 
 test("sync menolak working tree kotor", async (t) => {
@@ -794,24 +780,81 @@ test("identitas git global terisolasi dan divalidasi", async (t) => {
   assert.deepEqual(await manager.readGitIdentity(), saved);
 });
 
-test("push mengirim commit lokal ke origin tanpa mengubah working tree", async (t) => {
+test("push membuat file timestamp dan mengirim commit ke origin", async (t) => {
   allowFileProtocol(t);
   const { origin, root } = makeRemoteFixture(t);
   const manager = new SiteManager(root);
 
-  fs.writeFileSync(path.join(root, "README.md"), "versi push\n");
-  git(root, ["add", "README.md"]);
-  git(root, ["commit", "-qm", "siap push"]);
-
   const first = await manager.pushToOrigin();
   assert.equal(first.pushed, true);
   assert.equal(first.branch, "main");
+  assert.match(first.file, /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/);
   assert.equal(typeof first.output, "string");
-  assert.equal(git(origin, ["rev-parse", "main"]), git(root, ["rev-parse", "HEAD"]));
+  assert.match(
+    fs.readFileSync(path.join(root, first.file), "utf8"),
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/
+  );
+  assert.equal(git(origin, ["rev-parse", "main"]), first.commit);
+  assert.equal(git(root, ["rev-parse", "HEAD"]), first.commit);
   assert.equal(git(root, ["status", "--porcelain"]), "");
 
   const second = await manager.pushToOrigin();
-  assert.deepEqual(second, { branch: "main", pushed: false, output: "" });
+  assert.equal(second.pushed, true);
+  assert.notEqual(second.file, first.file);
+  assert.equal(git(origin, ["rev-parse", "main"]), second.commit);
+});
+
+test("operasi situs pull otomatis saat remote punya commit baru", async (t) => {
+  allowFileProtocol(t);
+  const { base, origin, root } = makeRemoteFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const nextSource = makeSiteSource(base, "teh-baru");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+
+  const peer = clonePeer(base, origin);
+  const peerCommit = (message) => {
+    git(peer, ["pull", "-q", "--ff-only", "origin", "main"]);
+    fs.writeFileSync(path.join(peer, "README.md"), `${message}\n`);
+    git(peer, ["add", "README.md"]);
+    git(peer, ["commit", "-qm", message]);
+    git(peer, ["push", "-q", "origin", "main"]);
+  };
+
+  peerCommit("peer satu");
+  const added = await manager.addSite({
+    label: "teh",
+    repoUrl: nextSource,
+    branch: "main",
+    commit: true,
+    push: true,
+  });
+  assert.equal(added.pushed, true);
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "teh")), true);
+
+  peerCommit("peer dua");
+  const edited = await manager.editSite({
+    label: "teh",
+    nextLabel: "teh-baru",
+    repoUrl: nextSource,
+    commit: true,
+    push: true,
+  });
+  assert.equal(edited.pushed, true);
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "teh-baru")), true);
+
+  peerCommit("peer tiga");
+  const removed = await manager.removeSite({ label: "teh-baru", commit: true, push: true });
+  assert.equal(removed.pushed, true);
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "teh-baru")), false);
+  assert.equal(git(root, ["status", "--porcelain"]), "");
 });
 
 test("push menolak HEAD detached", async (t) => {

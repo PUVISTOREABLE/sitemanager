@@ -312,11 +312,8 @@ async function syncRepo() {
       return;
     }
     await refresh({ quiet: true });
-    const syncNote = result.updated
-      ? `Sinkron: ${result.branch} diperbarui.`
-      : `Repo sudah terbaru (${result.branch}).`;
-    if (result.pushed) setStatus(`${syncNote} File timestamp dipush; deploy dipicu.`, "success");
-    else setStatus(syncNote, "success");
+    if (result.updated) setStatus(`Sinkron: ${result.branch} diperbarui.`, "success");
+    else setStatus(`Repo sudah terbaru (${result.branch}).`, "success");
   } catch (error) {
     showStatusFromError(error.message);
   } finally {
@@ -326,7 +323,7 @@ async function syncRepo() {
 
 async function pushRepo() {
   if (state.busy || !state.repoRoot) return;
-  setBusy(true, "Push ke origin...");
+  setBusy(true, "Membuat commit deploy...");
   setLogVisible(true);
   try {
     const result = await api.pushRepo();
@@ -334,8 +331,11 @@ async function pushRepo() {
       showStatusFromError(result.error);
       return;
     }
-    if (result.pushed) setStatus(`Push: ${result.branch} terkirim.`, "success");
-    else setStatus(`Tidak ada commit baru untuk di-push (${result.branch}).`, "success");
+    if (result.pushed) {
+      setStatus(`Deploy dipicu: ${result.file} dipush ke ${result.branch}.`, "success");
+    } else {
+      setStatus(`Tidak ada commit baru untuk di-push (${result.branch}).`, "success");
+    }
   } catch (error) {
     showStatusFromError(error.message);
   } finally {

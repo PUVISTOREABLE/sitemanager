@@ -159,6 +159,42 @@ class SiteManager {
     }
   }
 
+  async syncWithRemote(branch, action) {
+    try {
+      await this.run("git", ["fetch", "--quiet", "origin", branch], { quiet: true });
+    } catch {
+      // Offline or no remote branch: let the eventual push report the failure.
+      return;
+    }
+
+    let behind = 0;
+    try {
+      behind = Number(
+        (
+          await this.run("git", ["rev-list", "--count", `HEAD..origin/${branch}`], {
+            quiet: true,
+          })
+        ).stdout.trim()
+      );
+    } catch {
+      return;
+    }
+    if (behind === 0) return;
+
+    this.onLog({
+      type: "info",
+      text: `Remote origin/${branch} punya ${behind} commit baru; pull otomatis...`,
+    });
+    try {
+      await this.run("git", ["pull", "--rebase", "--autostash", "origin", branch]);
+    } catch (error) {
+      throw new OperationError(
+        `Pull otomatis dari origin/${branch} gagal sebelum ${action}. ${error.message}`,
+        { cause: error }
+      );
+    }
+  }
+
   async listSites() {
     const [rootDomain, wrangler, gitmodules, branch] = await Promise.all([
       this.readRootDomain(),
@@ -294,15 +330,28 @@ class SiteManager {
         "HEAD sedang detached (tidak di branch mana pun). Checkout branch dulu sebelum sinkron."
       );
     }
-    await this.assertCommitIdentity();
 
     const before = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
     const pull = (await this.run("git", ["pull", "--ff-only", "origin", branch])).stdout.trim();
     const submodules = (
       await this.run("git", ["submodule", "update", "--init", "--recursive"])
     ).stdout.trim();
-    const pulled = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
-    const updated = before !== pulled;
+    const after = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
+
+    return { branch, before, after, updated: before !== after, pull, submodules };
+  }
+
+  async pushToOrigin() {
+    await this.assertRepo();
+    await this.assertNoStagedChanges();
+
+    const branch = await this.currentBranch();
+    if (!branch) {
+      throw new OperationError(
+        "HEAD sedang detached (tidak di branch mana pun). Checkout branch dulu sebelum push."
+      );
+    }
+    await this.assertCommitIdentity();
 
     const stamp = new Date().toISOString();
     const file = stamp.replace(/[:.]/g, "-");
@@ -313,75 +362,21 @@ class SiteManager {
       await this.run("git", ["rev-parse", "HEAD"], { quiet: true })
     ).stdout.trim();
 
-    try {
-      await this.run("git", ["push", "origin", branch]);
-    } catch (error) {
-      throw new OperationError(
-        `Commit ${file} sudah dibuat, tetapi push gagal. ${describePushFailure(branch, error)}`,
-        { committed: true, cause: error }
-      );
-    }
-
-    return {
-      branch,
-      before,
-      after: commit,
-      updated,
-      pull,
-      submodules,
-      file,
-      pushed: true,
-      commit,
-    };
-  }
-
-  async pushToOrigin() {
-    await this.assertRepo();
-
-    const branch = await this.currentBranch();
-    if (!branch) {
-      throw new OperationError(
-        "HEAD sedang detached (tidak di branch mana pun). Checkout branch dulu sebelum push."
-      );
-    }
-
-    const head = cleanOutput(
-      (await this.run("git", ["rev-parse", "HEAD"], { quiet: true })).stdout
-    );
-
-    // No fetch here: compare against the last known origin/<branch> ref.
-    let remoteHead = "";
-    try {
-      remoteHead = cleanOutput(
-        (
-          await this.run(
-            "git",
-            ["rev-parse", "--verify", "--quiet", `origin/${branch}`],
-            { quiet: true }
-          )
-        ).stdout
-      );
-    } catch {
-      remoteHead = "";
-    }
-
-    if (remoteHead && remoteHead === head) {
-      return { branch, pushed: false, output: "" };
-    }
-
     let result;
     try {
       result = await this.run("git", ["push", "origin", branch]);
     } catch (error) {
-      throw new OperationError(describePushFailure(branch, error), {
-        branch,
-        cause: error,
-      });
+      throw new OperationError(
+        `Commit ${file} sudah dibuat, tetapi push gagal. ${describePushFailure(branch, error)}`,
+        { branch, committed: true, cause: error }
+      );
     }
 
     return {
       branch,
       pushed: true,
+      file,
+      commit,
       output: cleanOutput(result.stderr || result.stdout),
     };
   }
@@ -399,6 +394,14 @@ class SiteManager {
       throw new ValidationError("Push butuh commit. Aktifkan commit dulu.");
     }
     await this.assertBranchFormat(branch);
+
+    if (push) {
+      const activeBranch = await this.currentBranch();
+      if (!activeBranch) {
+        throw new OperationError("HEAD sedang detached; checkout branch dulu sebelum menambah situs.");
+      }
+      await this.syncWithRemote(activeBranch, `menambah situs ${label}`);
+    }
 
     const sitePath = `${SITES_PREFIX}${label}`;
     const target = this.abs(sitePath);
@@ -422,7 +425,6 @@ class SiteManager {
       await this.assertClean([".gitmodules", "wrangler.toml", sitePath]);
       await this.assertCommitIdentity();
     }
-
     let previousGitmodules = "";
     if (await pathExists(this.abs(".gitmodules"))) {
       previousGitmodules = await fs.readFile(this.abs(".gitmodules"), "utf8");
@@ -534,6 +536,13 @@ class SiteManager {
       // Only changes touching the edited site (or the files that record it) block an edit.
       await this.assertClean([".gitmodules", "wrangler.toml", sitePath]);
       await this.assertCommitIdentity();
+    }
+    if (push) {
+      const activeBranch = await this.currentBranch();
+      if (!activeBranch) {
+        throw new OperationError("HEAD sedang detached; checkout branch dulu sebelum mengubah situs.");
+      }
+      await this.syncWithRemote(activeBranch, `mengubah situs ${label}`);
     }
 
     const target = this.abs(sitePath);
@@ -819,6 +828,15 @@ class SiteManager {
     const sitePath = `${SITES_PREFIX}${label}`;
     const target = this.abs(sitePath);
     const pattern = routePattern(label, rootDomain);
+
+    if (push) {
+      const activeBranch = await this.currentBranch();
+      if (!activeBranch) {
+        throw new OperationError("HEAD sedang detached; checkout branch dulu sebelum menghapus situs.");
+      }
+      await this.syncWithRemote(activeBranch, `menghapus situs ${label}`);
+    }
+
     const wranglerText = await this.readWrangler();
     const { blocks } = parseRouteBlocks(wranglerText);
     const routeMatches = blocks.filter((block) => block.pattern === pattern);
