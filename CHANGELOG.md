@@ -3,6 +3,21 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.1.5] - 2026-12-05
+
+### Added
+
+- Tombol **Refresh** menulis file bernama timestamp, membuat commit
+  `chore: trigger deploy <timestamp>`, lalu push untuk memicu build Cloudflare.
+- Judul jendela dan judul dokumen menampilkan versi aplikasi, misalnya
+  `Pengelola Situs - ver 1.1.5`.
+
+### Fixed
+
+- Rename situs tidak lagi gagal dengan pesan `index.html` ketika submodule
+  belum ter-checkout di perangkat tersebut. Validasi `index.html` hanya
+  dijalankan saat URL berubah dan isi submodule tersedia.
+
 ## [1.1.4] - 2026-12-05
 
 ### Fixed

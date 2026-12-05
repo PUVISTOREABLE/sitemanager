@@ -312,8 +312,11 @@ async function syncRepo() {
       return;
     }
     await refresh({ quiet: true });
-    if (result.updated) setStatus(`Sinkron: ${result.branch} diperbarui.`, "success");
-    else setStatus(`Repo sudah terbaru (${result.branch}).`, "success");
+    const syncNote = result.updated
+      ? `Sinkron: ${result.branch} diperbarui.`
+      : `Repo sudah terbaru (${result.branch}).`;
+    if (result.pushed) setStatus(`${syncNote} File timestamp dipush; deploy dipicu.`, "success");
+    else setStatus(syncNote, "success");
   } catch (error) {
     showStatusFromError(error.message);
   } finally {
@@ -854,6 +857,7 @@ async function init() {
   try {
     const data = await api.bootstrap();
     if (data.version) {
+      document.title = `Pengelola Situs - ver ${data.version}`;
       el["version-text"].textContent = `v${data.version}`;
       el["version-text"].title = `Versi aplikasi ${data.version}`;
     }

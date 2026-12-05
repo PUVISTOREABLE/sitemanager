@@ -343,10 +343,24 @@ test("sync menarik commit baru dari origin", async (t) => {
 
   const result = await manager.sync();
   assert.equal(result.updated, true);
+  assert.equal(result.pushed, true);
+  assert.match(result.file, /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/);
   assert.equal(result.branch, "main");
   assert.notEqual(result.before, result.after);
+  assert.match(
+    fs.readFileSync(path.join(root, result.file), "utf8"),
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/
+  );
+  assert.equal(git(origin, ["rev-parse", "main"]), result.commit);
   assert.equal(fs.readFileSync(path.join(root, "README.md"), "utf8"), "versi dua\n");
   assert.equal(git(root, ["status", "--porcelain"]), "");
+
+  const second = await manager.sync();
+  assert.equal(second.updated, false);
+  assert.equal(second.pushed, true);
+  assert.notEqual(second.file, result.file);
+  assert.equal(second.branch, "main");
+  assert.equal(git(origin, ["rev-parse", "main"]), second.commit);
 });
 
 test("sync menolak working tree kotor", async (t) => {
@@ -462,6 +476,38 @@ test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", 
     false
   );
   assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "chore: ubah situs teh");
+  assert.equal(git(root, ["status", "--porcelain"]), "");
+});
+
+test("edit rename tetap jalan saat submodule belum checkout", async (t) => {
+  allowFileProtocol(t);
+  const { base, root } = makeFixture(t);
+  const source = makeSiteSource(base, "kopi");
+  const manager = new SiteManager(root);
+
+  await manager.addSite({
+    label: "kopi",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+  git(root, ["submodule", "deinit", "-f", "--", "public/sites/kopi"]);
+  assert.equal(
+    fs.existsSync(path.join(root, "public", "sites", "kopi", "index.html")),
+    false
+  );
+
+  const result = await manager.editSite({
+    label: "kopi",
+    nextLabel: "teh",
+    repoUrl: source,
+    commit: true,
+    push: false,
+  });
+
+  assert.equal(result.renamed, true);
+  assert.equal(result.site.label, "teh");
   assert.equal(git(root, ["status", "--porcelain"]), "");
 });
 

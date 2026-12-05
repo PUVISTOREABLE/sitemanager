@@ -78,13 +78,15 @@ edit dan tidak ikut ter-commit. Pemeriksaan yang sama dipakai saat menghapus
 situs. Sinkronisasi tetap menolak working tree kotor secara penuh.
 
 - URL saja: `.gitmodules` diperbarui, lalu `git submodule sync --recursive` dan
-  `git submodule update --init --recursive` dijalankan. `index.html` tetap
-  diverifikasi sebelum commit `chore: ubah situs <label>`.
+  `git submodule update --init --recursive` dijalankan. Kalau submodule
+  ter-checkout, `index.html` diverifikasi sebelum commit
+  `chore: ubah situs <label>`.
 - Rename label: folder submodule dipindahkan, section dan `path` di
   `.gitmodules` diperbarui, `.git/modules` ikut dipindahkan beserta pointer
   `gitdir` submodule, route di `wrangler.toml` diganti di tempat (urutan dan
-  CRLF dipertahankan), lalu sync/update dan verifikasi `index.html`. Commit
-  memakai pesan `chore: ubah situs <label-baru>`, lalu di-push.
+  CRLF dipertahankan), lalu sync/update. Rename tidak mewajibkan submodule
+  sudah ter-checkout atau punya `index.html`. Commit memakai pesan
+  `chore: ubah situs <label-baru>`, lalu di-push.
 
 ## Hapus situs
 
@@ -98,21 +100,27 @@ Penghapusan ditolak kalau submodule masih punya perubahan lokal yang belum
 disimpan. Aplikasi juga menolak kalau sudah ada perubahan lain yang ter-stage,
 supaya commit tidak ikut membawa pekerjaan lain.
 
-## Sinkronkan repo
+## Sinkronkan repo dan picu deploy
 
 Tombol **Refresh** di bilah alat menarik perubahan terbaru dari origin, lalu
-memuat ulang daftar situs. Aplikasi menjalankan:
+menulis file bernama timestamp, membuat commit, dan push ke origin untuk
+memicu build Cloudflare. Aplikasi menjalankan:
 
 ```bash
 git pull --ff-only origin <branch-aktif>
 git submodule update --init --recursive
+git add -- <timestamp>
+git commit -m "chore: trigger deploy <timestamp>"
+git push origin <branch-aktif>
 ```
 
+Nama file memakai waktu ISO dengan `:` dan `.` diganti `-`, misalnya
+`2026-12-05T02-46-31-123Z`; isinya timestamp yang sama. Setiap klik Refresh
+membuat file dan commit baru, termasuk saat branch sudah paling baru.
 `--ff-only` sengaja dipakai supaya sinkronisasi tidak membuat merge commit.
 Sinkronisasi ditolak kalau working tree kotor (termasuk file untracked), ada
-perubahan yang sudah di-stage, atau HEAD sedang detached. Kalau branch sudah
-paling baru, aplikasi menampilkan bahwa repo sudah terbaru, tetapi submodule
-tetap diperbarui.
+perubahan yang sudah di-stage, HEAD sedang detached, atau identitas git belum
+diset. Kalau push gagal, commit timestamp tetap tersimpan.
 
 ## Push perubahan
 

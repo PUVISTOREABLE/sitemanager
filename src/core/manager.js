@@ -294,15 +294,45 @@ class SiteManager {
         "HEAD sedang detached (tidak di branch mana pun). Checkout branch dulu sebelum sinkron."
       );
     }
+    await this.assertCommitIdentity();
 
     const before = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
     const pull = (await this.run("git", ["pull", "--ff-only", "origin", branch])).stdout.trim();
     const submodules = (
       await this.run("git", ["submodule", "update", "--init", "--recursive"])
     ).stdout.trim();
-    const after = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
+    const pulled = (await this.run("git", ["rev-parse", "HEAD"])).stdout.trim();
+    const updated = before !== pulled;
 
-    return { branch, before, after, updated: before !== after, pull, submodules };
+    const stamp = new Date().toISOString();
+    const file = stamp.replace(/[:.]/g, "-");
+    await fs.writeFile(this.abs(file), `${stamp}\n`, "utf8");
+    await this.run("git", ["add", "--", file]);
+    await this.run("git", ["commit", "-m", `chore: trigger deploy ${stamp}`]);
+    const commit = (
+      await this.run("git", ["rev-parse", "HEAD"], { quiet: true })
+    ).stdout.trim();
+
+    try {
+      await this.run("git", ["push", "origin", branch]);
+    } catch (error) {
+      throw new OperationError(
+        `Commit ${file} sudah dibuat, tetapi push gagal. ${describePushFailure(branch, error)}`,
+        { committed: true, cause: error }
+      );
+    }
+
+    return {
+      branch,
+      before,
+      after: commit,
+      updated,
+      pull,
+      submodules,
+      file,
+      pushed: true,
+      commit,
+    };
   }
 
   async pushToOrigin() {
@@ -725,7 +755,11 @@ class SiteManager {
 
       const activePath = renamed ? nextPath : sitePath;
       const activeTarget = this.abs(activePath);
-      if (!(await pathExists(path.join(activeTarget, "index.html")))) {
+      if (
+        urlChanged &&
+        (await pathExists(path.join(activeTarget, ".git"))) &&
+        !(await pathExists(path.join(activeTarget, "index.html")))
+      ) {
         throw new OperationError(
           `${repoUrl} tidak punya index.html di root. Repo situs harus punya index.html.`
         );

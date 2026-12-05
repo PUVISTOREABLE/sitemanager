@@ -17,6 +17,10 @@ let abortController = null;
 
 app.setName(APP_NAME);
 
+function appTitle() {
+  return `${APP_NAME} - ver ${app.getVersion()}`;
+}
+
 function isRepoRoot(candidate) {
   if (!candidate) return false;
   const checks = [".git", "wrangler.toml", "package.json", "src/index.js", "public/sites"];
@@ -169,7 +173,7 @@ function createWindow() {
     height: 780,
     minWidth: 820,
     minHeight: 560,
-    title: APP_NAME,
+    title: appTitle(),
     backgroundColor: "#eef1f2",
     show: false,
     webPreferences: {
