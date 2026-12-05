@@ -163,7 +163,7 @@ test("tambah dan hapus dua situs tidak saling menimpa", async (t) => {
     data.sites.map((site) => site.label),
     ["kopi", "my-kopi"]
   );
-  assert.equal(data.sites.every((site) => site.status === "ready"), true);
+  assert.equal(data.sites.every((site) => site.status === "not-checked-out"), true);
 
   const wrangler = fs.readFileSync(path.join(root, "wrangler.toml"), "utf8");
   assert.match(wrangler, /pattern = "kopi\.puvistoreable\.web\.id\/\*"/);
@@ -172,7 +172,7 @@ test("tambah dan hapus dua situs tidak saling menimpa", async (t) => {
   const result = await manager.removeSite({ label: "kopi", commit: false, push: false });
   assert.equal(result.routeRemoved, true);
   assert.equal(fs.existsSync(path.join(root, "public", "sites", "kopi")), false);
-  assert.equal(fs.existsSync(path.join(root, "public", "sites", "my-kopi", "index.html")), true);
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "my-kopi", "index.html")), false);
 
   data = await manager.listSites();
   assert.deepEqual(
@@ -244,10 +244,7 @@ test("push gagal tidak membuang commit", async (t) => {
     /push gagal/
   );
   assert.equal(git(root, ["log", "-1", "--pretty=%s"]), "feat: situs kopi");
-  assert.equal(
-    fs.existsSync(path.join(root, "public", "sites", "kopi", "index.html")),
-    true
-  );
+  assert.match(git(root, ["ls-files", "-s", "public/sites/kopi"]), /^160000 /);
 });
 
 test("commit menolak file yang masih kotor", async (t) => {
@@ -293,14 +290,8 @@ test("hapus folder biasa tanpa .gitmodules", async (t) => {
   assert.equal(git(root, ["status", "--porcelain"]), "");
 });
 
-test("repo tanpa index.html ditolak dan dibersihkan", async (t) => {
-  const previous = process.env.GIT_ALLOW_PROTOCOL;
-  process.env.GIT_ALLOW_PROTOCOL = previous ? `${previous}:file` : "file";
-  t.after(() => {
-    if (previous === undefined) delete process.env.GIT_ALLOW_PROTOCOL;
-    else process.env.GIT_ALLOW_PROTOCOL = previous;
-  });
-
+test("tambah situs tidak clone isi submodule", async (t) => {
+  allowFileProtocol(t);
   const { base, root } = makeFixture(t);
   const source = path.join(base, "source-empty");
   fs.mkdirSync(source, { recursive: true });
@@ -312,21 +303,26 @@ test("repo tanpa index.html ditolak dan dibersihkan", async (t) => {
   git(source, ["commit", "-qm", "init"]);
 
   const manager = new SiteManager(root);
-  await assert.rejects(
-    manager.addSite({
-      label: "kosong",
-      repoUrl: source,
-      commit: false,
-      push: false,
-    }),
-    /index\.html/
+  const result = await manager.addSite({
+    label: "kosong",
+    repoUrl: source,
+    branch: "main",
+    commit: true,
+    push: false,
+  });
+
+  assert.equal(result.committed, true);
+  assert.equal(fs.existsSync(path.join(root, "public", "sites", "kosong")), true);
+  assert.equal(
+    fs.existsSync(path.join(root, "public", "sites", "kosong", "index.html")),
+    false
   );
-  assert.equal(fs.existsSync(path.join(root, "public", "sites", "kosong")), false);
-  assert.equal(fs.existsSync(path.join(root, ".gitmodules")), false);
-  assert.doesNotMatch(
-    fs.readFileSync(path.join(root, "wrangler.toml"), "utf8"),
-    /kosong\.puvistoreable/
+  assert.equal(
+    fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "kosong")),
+    false
   );
+  assert.match(git(root, ["ls-files", "-s", "public/sites/kosong"]), /^160000 /);
+  assert.match(fs.readFileSync(path.join(root, ".gitmodules"), "utf8"), /public\/sites\/kosong/);
   assert.equal(git(root, ["status", "--porcelain"]), "");
 });
 
@@ -403,7 +399,7 @@ test("edit URL saja memperbarui .gitmodules dan commit", async (t) => {
   assert.equal(git(root, ["status", "--porcelain"]), "");
   assert.equal(
     fs.existsSync(path.join(root, "public", "sites", "kopi", "index.html")),
-    true
+    false
   );
 });
 
@@ -438,7 +434,7 @@ test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", 
   assert.equal(fs.existsSync(path.join(root, "public", "sites", "kopi")), false);
   assert.equal(
     fs.existsSync(path.join(root, "public", "sites", "teh", "index.html")),
-    true
+    false
   );
 
   const gitmodules = fs.readFileSync(path.join(root, ".gitmodules"), "utf8");
@@ -455,7 +451,7 @@ test("edit rename memindahkan folder, route, dan submodule tetap bisa dipakai", 
   assert.match(git(root, ["submodule", "status"]), / public\/sites\/teh(?: |$)/m);
   assert.equal(
     fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "teh")),
-    true
+    false
   );
   assert.equal(
     fs.existsSync(path.join(root, ".git", "modules", "public", "sites", "kopi")),
@@ -511,6 +507,7 @@ test("edit rename rollback memulihkan submodule saat commit gagal", async (t) =>
     commit: true,
     push: false,
   });
+  git(root, ["submodule", "update", "--init", "--checkout", "--", "public/sites/kopi"]);
 
   const refLock = path.join(root, ".git", "refs", "heads", "main.lock");
   fs.writeFileSync(refLock, "");
@@ -624,6 +621,7 @@ test("edit menolak submodule situs yang kotor", async (t) => {
     commit: true,
     push: false,
   });
+  git(root, ["submodule", "update", "--init", "--checkout", "--", "public/sites/kopi"]);
   fs.writeFileSync(path.join(root, "public", "sites", "kopi", "index.html"), "kotor\n");
 
   await assert.rejects(
@@ -788,19 +786,21 @@ test("push membuat file timestamp dan mengirim commit ke origin", async (t) => {
   const first = await manager.pushToOrigin();
   assert.equal(first.pushed, true);
   assert.equal(first.branch, "main");
-  assert.match(first.file, /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/);
+  assert.equal(first.file, "timestamp.txt");
   assert.equal(typeof first.output, "string");
-  assert.match(
-    fs.readFileSync(path.join(root, first.file), "utf8"),
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/
-  );
+  const firstStamp = fs.readFileSync(path.join(root, first.file), "utf8");
+  assert.match(firstStamp, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\n$/);
   assert.equal(git(origin, ["rev-parse", "main"]), first.commit);
   assert.equal(git(root, ["rev-parse", "HEAD"]), first.commit);
   assert.equal(git(root, ["status", "--porcelain"]), "");
 
   const second = await manager.pushToOrigin();
   assert.equal(second.pushed, true);
-  assert.notEqual(second.file, first.file);
+  assert.equal(second.file, "timestamp.txt");
+  assert.notEqual(
+    fs.readFileSync(path.join(root, second.file), "utf8"),
+    firstStamp
+  );
   assert.equal(git(origin, ["rev-parse", "main"]), second.commit);
 });
 

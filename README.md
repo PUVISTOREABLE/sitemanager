@@ -60,19 +60,22 @@ Isi:
 | Label | Satu label DNS. Label menjadi `<label>.puvistoreable.web.id`. |
 | URL repo | URL repo situs yang bisa dibaca mesin ini, mis. `git@github.com:USER/REPO.git` atau URL HTTPS. |
 
-Branch submodule mengikuti branch default repo (perintah `git submodule add`
-dijalankan tanpa `-b`), lalu commit dan push dijalankan otomatis.
-
-Aplikasi menjalankan:
+Aplikasi tidak meng-clone isi submodule ke lokal. Yang dibuat hanya folder
+kosong, gitlink, dan entri `.gitmodules`; isi situs diambil saat build atau
+checkout di mesin lain. Aplikasi menjalankan:
 
 ```bash
-git submodule add -- <url> public/sites/<label>
+git ls-remote <url> <ref>
+git config -f .gitmodules submodule.public/sites/<label>.path public/sites/<label>
+git config -f .gitmodules submodule.public/sites/<label>.url <url>
 git config -f .gitmodules submodule.public/sites/<label>.update none
+git update-index --add --cacheinfo 160000,<sha>,public/sites/<label>
 ```
 
-lalu menambahkan blok `[[routes]]` yang cocok ke `wrangler.toml`, memverifikasi
-`index.html` ada di root repo situs, dan langsung membuat commit
-`feat: situs <label>` serta push ke origin.
+Lalu blok `[[routes]]` yang cocok ditambahkan ke `wrangler.toml`, diikuti commit
+`feat: situs <label>` dan push ke origin. Karena isi repo tidak di-checkout,
+`index.html` tidak diverifikasi secara lokal; validasi terjadi saat build.
+Situs baru akan tampil dengan status `not-checked-out` sampai isinya diambil.
 
 Kalau salah satu langkah sebelum commit gagal, submodule, route, dan stage
 dikembalikan. Push yang gagal tidak menghapus commit; pesan errornya memuat
@@ -134,20 +137,20 @@ tetap diperbarui.
 
 ## Push perubahan dan picu deploy
 
-Tombol **Push** di bilah alat menulis file bernama timestamp, membuat commit,
+Tombol **Push** di bilah alat memperbarui `timestamp.txt`, membuat commit,
 lalu push ke origin untuk memicu build Cloudflare. Aplikasi menjalankan:
 
 ```bash
-git add -- <timestamp>
+git add -- timestamp.txt
 git commit -m "chore: trigger deploy <timestamp>"
 git push origin <branch-aktif>
 ```
 
-Nama file memakai waktu ISO dengan `:` dan `.` diganti `-`, misalnya
-`2026-12-05T02-46-31-123Z`; isinya timestamp yang sama. Setiap klik Push
-membuat file dan commit baru. Push ditolak kalau HEAD detached, ada perubahan
-yang sudah di-stage, atau identitas git belum diset. Kalau push gagal, commit
-timestamp tetap tersimpan dan pesan errornya memuat perintah pull/push manual.
+Isi `timestamp.txt` diganti dengan waktu ISO setiap klik Push, misalnya
+`2026-12-05T02-46-31-123Z`. File yang sama dipakai terus, tidak membuat file
+timestamp baru. Push ditolak kalau HEAD detached, ada perubahan yang sudah
+di-stage, atau identitas git belum diset. Kalau push gagal, commit timestamp
+tetap tersimpan dan pesan errornya memuat perintah pull/push manual.
 
 ## Autentikasi git
 

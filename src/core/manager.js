@@ -354,7 +354,7 @@ class SiteManager {
     await this.assertCommitIdentity();
 
     const stamp = new Date().toISOString();
-    const file = stamp.replace(/[:.]/g, "-");
+    const file = "timestamp.txt";
     await fs.writeFile(this.abs(file), `${stamp}\n`, "utf8");
     await this.run("git", ["add", "--", file]);
     await this.run("git", ["commit", "-m", `chore: trigger deploy ${stamp}`]);
@@ -454,11 +454,43 @@ class SiteManager {
 
     let committed = false;
     try {
-      const addArgs = ["submodule", "add"];
-      if (branch) addArgs.push("-b", branch);
-      addArgs.push("--", repoUrl, sitePath);
-      await this.run("git", addArgs);
+      const ref = branch ? `refs/heads/${branch}` : "HEAD";
+      const { stdout: remoteRefs } = await this.run(
+        "git",
+        ["ls-remote", repoUrl, ref],
+        { quiet: true }
+      );
+      const firstRef = remoteRefs.split(/\r?\n/).find(Boolean);
+      const sha = firstRef ? firstRef.split(/\s+/)[0] : "";
+      if (!/^[0-9a-f]{40,64}$/i.test(sha)) {
+        throw new OperationError(
+          `Tidak bisa membaca commit ${ref} dari ${repoUrl}. Periksa akses repo.`
+        );
+      }
 
+      await this.run("git", [
+        "config",
+        "--file",
+        ".gitmodules",
+        `submodule.${sitePath}.path`,
+        sitePath,
+      ]);
+      await this.run("git", [
+        "config",
+        "--file",
+        ".gitmodules",
+        `submodule.${sitePath}.url`,
+        repoUrl,
+      ]);
+      if (branch) {
+        await this.run("git", [
+          "config",
+          "--file",
+          ".gitmodules",
+          `submodule.${sitePath}.branch`,
+          branch,
+        ]);
+      }
       await this.run("git", [
         "config",
         "--file",
@@ -466,12 +498,13 @@ class SiteManager {
         `submodule.${sitePath}.update`,
         "none",
       ]);
-
-      if (!(await pathExists(path.join(target, "index.html")))) {
-        throw new OperationError(
-          `${repoUrl} tidak punya index.html di root. Repo situs harus punya index.html.`
-        );
-      }
+      await this.run("git", [
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        `160000,${sha},${sitePath}`,
+      ]);
+      await fs.mkdir(target, { recursive: true });
 
       const nextWrangler = addRoute(wranglerText, label, rootDomain);
       await this.writeAtomic("wrangler.toml", nextWrangler.text);

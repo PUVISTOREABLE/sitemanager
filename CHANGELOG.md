@@ -3,6 +3,16 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.2.0] - 2026-12-06
+
+### Changed
+
+- Tombol **Push** tidak lagi membuat file timestamp baru setiap klik. File
+  `timestamp.txt` yang sama diperbarui isinya sebelum commit dan push.
+- Tambah situs tidak meng-clone isi submodule ke lokal. Aplikasi hanya membuat
+  folder kosong, gitlink, dan entri `.gitmodules`; isi situs diambil saat build
+  atau checkout.
+
 ## [1.1.6] - 2026-12-05
 
 ### Changed
