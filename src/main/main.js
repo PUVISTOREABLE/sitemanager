@@ -3,7 +3,7 @@
 const { execFile } = require("child_process");
 const fs = require("fs");
 const path = require("path");
-const { app, BrowserWindow, dialog, ipcMain, Menu, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu } = require("electron");
 const { SiteManager } = require("../core/manager");
 const { validateLabel } = require("../core/labels");
 const updater = require("./updater");
@@ -12,6 +12,7 @@ const APP_NAME = "Pengelola Situs";
 const GIT_TIMEOUT_MS = 5000;
 
 let mainWindow = null;
+let previewWindow = null;
 let busy = false;
 let abortController = null;
 
@@ -297,14 +298,62 @@ ipcMain.handle("operation:cancel", () => {
   return { ok: true, cancelled: true };
 });
 
-ipcMain.handle("site:open", async (event, payload) => {
+function failurePage(url, description) {
+  const safeUrl = String(url).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  const safeDescription = String(description).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  return `data:text/html;charset=utf-8,${encodeURIComponent(
+    `<!doctype html><meta charset="utf-8"><title>Preview gagal</title>` +
+      `<body style="font:15px system-ui;padding:32px;color:#222">` +
+      `<h2>Preview gagal</h2><p>${safeDescription}</p><p><code>${safeUrl}</code></p>` +
+      `</body>`
+  )}`;
+}
+
+function openPreview(url, label) {
+  if (previewWindow && !previewWindow.isDestroyed()) {
+    previewWindow.setTitle(`Preview — ${label}`);
+    previewWindow.loadURL(url).catch(() => {});
+    if (previewWindow.isMinimized()) previewWindow.restore();
+    previewWindow.show();
+    previewWindow.focus();
+    return;
+  }
+
+  previewWindow = new BrowserWindow({
+    width: 1100,
+    height: 800,
+    minWidth: 640,
+    minHeight: 480,
+    parent: mainWindow,
+    title: `Preview — ${label}`,
+    autoHideMenuBar: true,
+    backgroundColor: "#ffffff",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  previewWindow.setMenuBarVisibility(false);
+  previewWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  previewWindow.webContents.on("did-fail-load", (event, code, description, failedUrl, isMainFrame) => {
+    if (!isMainFrame || code === -3 || !previewWindow || previewWindow.isDestroyed()) return;
+    previewWindow.loadURL(failurePage(failedUrl || url, description)).catch(() => {});
+  });
+  previewWindow.on("closed", () => {
+    previewWindow = null;
+  });
+  previewWindow.loadURL(url).catch(() => {});
+}
+
+ipcMain.handle("site:preview", async (event, payload) => {
   try {
     const repoRoot = activeRepo();
     const manager = new SiteManager(repoRoot);
     const rootDomain = await manager.readRootDomain();
     const label = validateLabel(payload?.label, rootDomain);
     const url = `https://${label}.${rootDomain}/`;
-    await shell.openExternal(url);
+    openPreview(url, label);
     return { ok: true, url };
   } catch (error) {
     return { ok: false, error: error.message };

@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld("siteManager", {
   getGitIdentity: () => ipcRenderer.invoke("git:identity"),
   setGitIdentity: (payload) => ipcRenderer.invoke("git:setIdentity", payload),
   cancel: () => ipcRenderer.invoke("operation:cancel"),
-  openSite: (label) => ipcRenderer.invoke("site:open", { label }),
+  previewSite: (label) => ipcRenderer.invoke("site:preview", { label }),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   installUpdate: () => ipcRenderer.invoke("update:install"),
   getUpdateState: () => ipcRenderer.invoke("update:state"),

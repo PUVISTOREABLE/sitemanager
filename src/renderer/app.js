@@ -243,13 +243,13 @@ function renderSites() {
     edit.addEventListener("click", () => openEdit(site));
     edit.disabled = state.busy;
 
-    const open = document.createElement("button");
-    open.type = "button";
-    open.className = "button row-action";
-    open.title = `Buka https://${site.domain}/`;
-    open.innerHTML =
-      '<svg class="icon" aria-hidden="true"><use href="#i-external"/></svg><span>Buka</span>';
-    open.addEventListener("click", () => openSite(site));
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "button row-action";
+    preview.title = `Preview https://${site.domain}/`;
+    preview.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg><span>Preview</span>';
+    preview.addEventListener("click", () => previewSite(site));
 
     const remove = document.createElement("button");
     remove.type = "button";
@@ -259,7 +259,7 @@ function renderSites() {
       '<svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Hapus</span>';
     remove.addEventListener("click", () => openDelete(site));
 
-    actions.append(edit, open, remove);
+    actions.append(edit, preview, remove);
     actionCell.append(actions);
     tr.append(siteCell, actionCell);
     rows.append(tr);
@@ -363,11 +363,11 @@ async function chooseRepo() {
   }
 }
 
-async function openSite(site) {
+async function previewSite(site) {
   if (state.busy) return;
-  const result = await api.openSite(site.label);
+  const result = await api.previewSite(site.label);
   if (!result.ok) showStatusFromError(result.error);
-  else setStatus(`Membuka ${result.url}`);
+  else setStatus(`Preview: ${result.url}`);
 }
 
 function showFormError(name, message) {
