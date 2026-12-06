@@ -1,6 +1,7 @@
 "use strict";
 
 const { execFile } = require("child_process");
+const { promisify } = require("util");
 const fs = require("fs");
 const path = require("path");
 const { app, BrowserWindow, dialog, ipcMain, Menu } = require("electron");
@@ -10,6 +11,12 @@ const updater = require("./updater");
 
 const APP_NAME = "Pengelola Situs";
 const GIT_TIMEOUT_MS = 5000;
+const CLONE_TIMEOUT_MS = 5 * 60 * 1000;
+const ONEWORKER_URLS = [
+  "https://github.com/puireswote/oneworker.git",
+  "git@github.com:puireswote/oneworker.git",
+];
+const execFileAsync = promisify(execFile);
 
 let mainWindow = null;
 let previewWindow = null;
@@ -133,6 +140,98 @@ function send(channel, payload) {
   }
 }
 
+async function originUrl(repoRoot) {
+  try {
+    const { stdout } = await execFileAsync(
+      "git",
+      ["-C", repoRoot, "remote", "get-url", "origin"],
+      {
+        timeout: GIT_TIMEOUT_MS,
+        windowsHide: true,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      }
+    );
+    return stdout.trim();
+  } catch {
+    return "";
+  }
+}
+
+async function removeRepoDirectory(target) {
+  try {
+    await fs.promises.rm(target, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+  } catch {
+    // Fall back to Windows rmdir for locked/hidden files.
+  }
+  if (process.platform === "win32" && fs.existsSync(target)) {
+    await execFileAsync("cmd.exe", ["/c", "rmdir", "/s", "/q", target], {
+      timeout: 120000,
+      windowsHide: true,
+    }).catch(() => {});
+  }
+  if (fs.existsSync(target)) {
+    throw new Error(
+      `Gagal menghapus folder ${target}. Tutup aplikasi lain yang memakainya lalu coba lagi.`
+    );
+  }
+}
+
+async function cloneRepo(repoRoot, knownOrigin) {
+  const urls = [...new Set([knownOrigin, ...ONEWORKER_URLS].filter(Boolean))];
+  let lastError = null;
+  for (const url of urls) {
+    send("operation:log", { type: "info", text: `Clone ulang ${url}...` });
+    try {
+      await execFileAsync(
+        "git",
+        ["clone", "--no-recurse-submodules", "--", url, repoRoot],
+        {
+          timeout: CLONE_TIMEOUT_MS,
+          windowsHide: true,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        }
+      );
+      if (!fs.existsSync(path.join(repoRoot, ".git"))) {
+        throw new Error("Clone selesai tetapi folder .git tidak ditemukan.");
+      }
+      return;
+    } catch (error) {
+      lastError = error;
+      await removeRepoDirectory(repoRoot);
+    }
+  }
+  throw new Error(`Clone ulang oneworker gagal: ${lastError?.message || "tidak ada URL yang cocok"}`);
+}
+
+async function resetRepository(repoRoot) {
+  const origin = await originUrl(repoRoot);
+  send("operation:log", { type: "info", text: `Menghapus ${repoRoot}...` });
+  await removeRepoDirectory(repoRoot);
+  await cloneRepo(repoRoot, origin);
+  send("operation:log", { type: "info", text: "Clone ulang oneworker selesai." });
+}
+
+async function confirmRepoReset(repoRoot, error) {
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    buttons: ["Hapus & clone ulang", "Batal"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: "Konflik pull",
+    message: "Pull otomatis mengalami konflik.",
+    detail:
+      `Folder ${repoRoot} akan dihapus dan di-clone ulang dari origin. ` +
+      `Perubahan lokal yang belum di-push akan hilang.\n\n${error.message}`,
+  });
+  return response === 0;
+}
+
 async function runOperation(kind, label, work) {
   if (busy) {
     return { ok: false, error: "Operasi lain masih berjalan. Tunggu sampai selesai." };
@@ -155,13 +254,26 @@ async function runOperation(kind, label, work) {
   });
 
   try {
-    const result = await work(manager);
-    send("operation:end", { kind, label, ok: true });
-    return { ok: true, ...result };
-  } catch (error) {
-    send("operation:log", { type: "error", text: error.message });
-    send("operation:end", { kind, label, ok: false, error: error.message });
-    return { ok: false, error: error.message };
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const result = await work(manager);
+        send("operation:end", { kind, label, ok: true });
+        return { ok: true, ...result };
+      } catch (error) {
+        let failure = error;
+        if (attempt === 0 && error?.conflict && (await confirmRepoReset(repoRoot, error))) {
+          try {
+            await resetRepository(repoRoot);
+            continue;
+          } catch (resetError) {
+            failure = resetError;
+          }
+        }
+        send("operation:log", { type: "error", text: failure.message });
+        send("operation:end", { kind, label, ok: false, error: failure.message });
+        return { ok: false, error: failure.message };
+      }
+    }
   } finally {
     busy = false;
     abortController = null;

@@ -3,6 +3,15 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.2.2] - 2026-12-06
+
+### Changed
+
+- Tombol **Push/Deploy** otomatis fetch dan menjalankan
+  `git pull --rebase --autostash` sebelum membuat commit timestamp.
+- Konflik saat pull otomatis memunculkan konfirmasi. Jika disetujui, folder
+  oneworker dihapus dan di-clone ulang dari origin di lokasi yang sama.
+
 ## [1.2.1] - 2026-12-06
 
 ### Changed

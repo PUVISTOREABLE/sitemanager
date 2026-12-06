@@ -188,9 +188,11 @@ class SiteManager {
     try {
       await this.run("git", ["pull", "--rebase", "--autostash", "origin", branch]);
     } catch (error) {
+      const detail = `${error.stderr || ""}\n${error.message || ""}`;
+      const conflict = /CONFLICT|could not apply|Resolve all conflicts|needs merge/i.test(detail);
       throw new OperationError(
         `Pull otomatis dari origin/${branch} gagal sebelum ${action}. ${error.message}`,
-        { cause: error }
+        { cause: error, conflict, repoRoot: this.repoRoot }
       );
     }
   }
@@ -352,6 +354,7 @@ class SiteManager {
       );
     }
     await this.assertCommitIdentity();
+    await this.syncWithRemote(branch, "memicu deploy");
 
     const stamp = new Date().toISOString();
     const file = "timestamp.txt";

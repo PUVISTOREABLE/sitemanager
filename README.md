@@ -46,10 +46,11 @@ git pull --rebase --autostash origin <branch-aktif>
 ```
 
 Setelah pull berhasil, operasi dilanjutkan otomatis tanpa perlu klik tombol
-**Pull dulu oy**. Kalau pull atau rebase gagal—misalnya konflik—operasi
-dibatalkan dan error ditampilkan. Kalau pengecekan remote gagal karena offline
-atau branch belum ada di origin, operasi tetap berjalan dan kegagalan push
-dilaporkan seperti biasa.
+**Pull dulu oy**. Kalau pull atau rebase gagal karena konflik, aplikasi
+menampilkan konfirmasi. Jika disetujui, folder oneworker dihapus dan di-clone
+ulang dari origin di lokasi yang sama; perubahan lokal yang belum di-push akan
+hilang. Kalau pengecekan remote gagal karena offline atau branch belum ada di
+origin, operasi tetap berjalan dan kegagalan push dilaporkan seperti biasa.
 
 ## Tambah situs
 
@@ -138,9 +139,13 @@ tetap diperbarui.
 ## Push perubahan dan picu deploy
 
 Tombol **Push** di bilah alat memperbarui `timestamp.txt`, membuat commit,
-lalu push ke origin untuk memicu build Cloudflare. Aplikasi menjalankan:
+lalu push ke origin untuk memicu build Cloudflare. Sebelum commit, aplikasi
+fetch dan otomatis menjalankan `git pull --rebase --autostash` kalau remote
+punya commit baru. Aplikasi menjalankan:
 
 ```bash
+git fetch origin <branch-aktif>
+git pull --rebase --autostash origin <branch-aktif>   # bila remote lebih baru
 git add -- timestamp.txt
 git commit -m "chore: trigger deploy <timestamp>"
 git push origin <branch-aktif>
