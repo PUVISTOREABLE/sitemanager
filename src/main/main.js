@@ -4,7 +4,7 @@ const { execFile } = require("child_process");
 const { promisify } = require("util");
 const fs = require("fs");
 const path = require("path");
-const { app, BrowserWindow, dialog, ipcMain, Menu } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu } = require("electron");
 const { SiteManager } = require("../core/manager");
 const { validateLabel } = require("../core/labels");
 const updater = require("./updater");
@@ -12,6 +12,43 @@ const updater = require("./updater");
 const APP_NAME = "Pengelola Situs";
 const GIT_TIMEOUT_MS = 5000;
 const CLONE_TIMEOUT_MS = 5 * 60 * 1000;
+const PREVIEW_TOOLBAR_HEIGHT = 56;
+const PREVIEW_PADDING = 16;
+const PREVIEW_TABLET_WIDTH = 820;
+const PREVIEW_TABLET_UA =
+  "Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 " +
+  "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const ANDROID_UA = (model) =>
+  `Mozilla/5.0 (Linux; Android 14; ${model}) AppleWebKit/537.36 ` +
+  "(KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
+const PREVIEW_PHONES = {
+  iphone: {
+    label: "iPhone 15 Pro",
+    width: 393,
+    ua:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 " +
+      "(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  },
+  samsung: { label: "Samsung Galaxy S24", width: 360, ua: ANDROID_UA("SM-S921B") },
+  xiaomi: { label: "Xiaomi 14", width: 393, ua: ANDROID_UA("23127PN0CG") },
+  google: { label: "Google Pixel 8", width: 412, ua: ANDROID_UA("Pixel 8") },
+  huawei: { label: "Huawei P60 Pro", width: 360, ua: ANDROID_UA("MNA-LX9") },
+  oppo: { label: "Oppo Find X7", width: 360, ua: ANDROID_UA("PHZ110") },
+  vivo: { label: "Vivo X100 Pro", width: 360, ua: ANDROID_UA("V2324A") },
+  realme: { label: "Realme GT 6", width: 360, ua: ANDROID_UA("RMX3851") },
+  oneplus: { label: "OnePlus 12", width: 360, ua: ANDROID_UA("PJD110") },
+  honor: { label: "Honor Magic6 Pro", width: 360, ua: ANDROID_UA("BVL-N49") },
+  motorola: { label: "Motorola Edge 50 Pro", width: 412, ua: ANDROID_UA("XT2403-1") },
+  nokia: { label: "Nokia X30", width: 360, ua: ANDROID_UA("TA-1450") },
+  sony: { label: "Sony Xperia 1 V", width: 360, ua: ANDROID_UA("XQ-DQ72") },
+  asus: { label: "Asus ROG Phone 8", width: 393, ua: ANDROID_UA("AI2401") },
+  infinix: { label: "Infinix Zero 30", width: 360, ua: ANDROID_UA("Infinix-X6731") },
+  tecno: { label: "Tecno Camon 30", width: 360, ua: ANDROID_UA("TECNO-CL6") },
+  lenovo: { label: "Lenovo Legion Y70", width: 360, ua: ANDROID_UA("Lenovo-L71021") },
+  meizu: { label: "Meizu 21", width: 393, ua: ANDROID_UA("M461Q") },
+  zte: { label: "ZTE Nubia Z60 Ultra", width: 360, ua: ANDROID_UA("NX721J") },
+  nothing: { label: "Nothing Phone (2)", width: 412, ua: ANDROID_UA("A065") },
+};
 const ONEWORKER_URLS = [
   "https://github.com/puireswote/oneworker.git",
   "git@github.com:puireswote/oneworker.git",
@@ -20,6 +57,10 @@ const execFileAsync = promisify(execFile);
 
 let mainWindow = null;
 let previewWindow = null;
+let previewView = null;
+let previewMode = "desktop";
+let previewDevice = "iphone";
+let previewDefaultUA = "";
 let busy = false;
 let abortController = null;
 
@@ -421,42 +462,109 @@ function failurePage(url, description) {
   )}`;
 }
 
+function layoutPreview() {
+  if (!previewWindow || previewWindow.isDestroyed() || !previewView) return;
+  const [width, height] = previewWindow.getContentSize();
+  const available = Math.max(320, width - PREVIEW_PADDING * 2);
+  const phone = PREVIEW_PHONES[previewDevice] || PREVIEW_PHONES.iphone;
+  const desired =
+    previewMode === "phone"
+      ? phone.width
+      : previewMode === "tablet"
+        ? PREVIEW_TABLET_WIDTH
+        : available;
+  const viewWidth = Math.min(desired, available);
+  const x = Math.round((width - viewWidth) / 2);
+  const y = PREVIEW_TOOLBAR_HEIGHT + PREVIEW_PADDING;
+  const viewHeight = Math.max(120, height - y - PREVIEW_PADDING);
+  previewView.setBounds({ x, y, width: viewWidth, height: viewHeight });
+}
+
 function openPreview(url, label) {
-  if (previewWindow && !previewWindow.isDestroyed()) {
+  if (previewWindow && !previewWindow.isDestroyed() && previewView) {
     previewWindow.setTitle(`Preview — ${label}`);
-    previewWindow.loadURL(url).catch(() => {});
+    previewView.webContents.setUserAgent(previewUserAgent());
+    previewView.webContents.loadURL(url).catch(() => {});
     if (previewWindow.isMinimized()) previewWindow.restore();
     previewWindow.show();
     previewWindow.focus();
     return;
   }
 
+  previewMode = "desktop";
+  previewDevice = "iphone";
   previewWindow = new BrowserWindow({
-    width: 1100,
-    height: 800,
+    width: 1280,
+    height: 900,
     minWidth: 640,
     minHeight: 480,
     parent: mainWindow,
     title: `Preview — ${label}`,
     autoHideMenuBar: true,
-    backgroundColor: "#ffffff",
+    backgroundColor: "#e6ebee",
     webPreferences: {
+      preload: path.join(__dirname, "..", "preview-preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
     },
   });
   previewWindow.setMenuBarVisibility(false);
-  previewWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  previewWindow.webContents.on("did-fail-load", (event, code, description, failedUrl, isMainFrame) => {
-    if (!isMainFrame || code === -3 || !previewWindow || previewWindow.isDestroyed()) return;
-    previewWindow.loadURL(failurePage(failedUrl || url, description)).catch(() => {});
+  previewWindow.loadFile(path.join(__dirname, "..", "renderer", "preview.html"));
+
+  previewView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
   });
+  previewWindow.contentView.addChildView(previewView);
+  previewDefaultUA = previewView.webContents.getUserAgent();
+  previewView.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  previewView.webContents.on(
+    "did-fail-load",
+    (event, code, description, failedUrl, isMainFrame) => {
+      if (!isMainFrame || code === -3 || !previewWindow || previewWindow.isDestroyed()) return;
+      previewView.webContents.loadURL(failurePage(failedUrl || url, description)).catch(() => {});
+    }
+  );
+  previewWindow.on("resize", layoutPreview);
   previewWindow.on("closed", () => {
     previewWindow = null;
+    previewView = null;
   });
-  previewWindow.loadURL(url).catch(() => {});
+  layoutPreview();
+  previewView.webContents.loadURL(url).catch(() => {});
 }
+
+function previewUserAgent() {
+  if (previewMode === "phone") {
+    return (PREVIEW_PHONES[previewDevice] || PREVIEW_PHONES.iphone).ua;
+  }
+  if (previewMode === "tablet") return PREVIEW_TABLET_UA;
+  return previewDefaultUA;
+}
+
+ipcMain.handle("preview:set-mode", (event, mode, device) => {
+  if (!previewWindow || event.sender !== previewWindow.webContents) {
+    return { ok: false };
+  }
+  if (!["phone", "tablet", "desktop"].includes(mode)) {
+    return { ok: false };
+  }
+  if (device && !Object.prototype.hasOwnProperty.call(PREVIEW_PHONES, device)) {
+    return { ok: false };
+  }
+  previewMode = mode;
+  if (device) previewDevice = device;
+  layoutPreview();
+  if (previewView) {
+    previewView.webContents.setUserAgent(previewUserAgent());
+    previewView.webContents.reload();
+  }
+  return { ok: true, mode, device: previewDevice };
+});
 
 ipcMain.handle("site:preview", async (event, payload) => {
   try {

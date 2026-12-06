@@ -3,6 +3,16 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.0] - 2026-12-06
+
+### Added
+
+- Preview situs punya pilihan mode **HP**, **Tablet**, dan **Desktop**. Mode HP
+  menyediakan 20 preset merek: Apple, Samsung, Xiaomi, Google, Huawei, Oppo,
+  Vivo, Realme, OnePlus, Honor, Motorola, Nokia, Sony, Asus, Infinix, Tecno,
+  Lenovo, Meizu, ZTE, dan Nothing; setiap preset memakai lebar viewport dan
+  user agent perangkat.
+
 ## [1.2.2] - 2026-12-06
 
 ### Changed
