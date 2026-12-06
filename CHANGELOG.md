@@ -3,6 +3,18 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.3.1] - 2026-12-06
+
+### Added
+
+- Mode HP/tablet memakai emulasi Chrome DevTools Protocol: viewport, device
+  pixel ratio, touch, media `hover`/`pointer`, dan user agent perangkat.
+
+### Changed
+
+- Preset perangkat HP dikurangi menjadi 5 perangkat populer: iPhone 15 Pro,
+  Samsung Galaxy S24, Google Pixel 8, Xiaomi 14, dan OnePlus 12.
+
 ## [1.3.0] - 2026-12-06
 
 ### Added
