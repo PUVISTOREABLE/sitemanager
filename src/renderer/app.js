@@ -13,6 +13,8 @@ const state = {
   busy: false,
   deleteSite: null,
   editSite: null,
+  qrSvg: "",
+  qrSiteLabel: "",
   logVisible: false,
   update: null,
   updateFlashTimer: 0,
@@ -83,6 +85,24 @@ function cacheElements() {
     "edit-url",
     "edit-error",
     "edit-submit",
+    "open-qr",
+    "qr-dialog",
+    "qr-form",
+    "qr-text",
+    "qr-caption",
+    "qr-shape",
+    "qr-bg",
+    "qr-bg-hex",
+    "qr-fg",
+    "qr-fg-hex",
+    "qr-module",
+    "qr-module-hex",
+    "qr-caption-color",
+    "qr-caption-color-hex",
+    "qr-preview",
+    "qr-error",
+    "qr-save-svg",
+    "qr-save-png",
   ]) {
     el[id] = document.getElementById(id);
   }
@@ -251,6 +271,14 @@ function renderSites() {
       '<svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg><span>Preview</span>';
     preview.addEventListener("click", () => previewSite(site));
 
+    const qr = document.createElement("button");
+    qr.type = "button";
+    qr.className = "button row-action";
+    qr.title = `Buat QR Code https://${site.domain}/`;
+    qr.innerHTML =
+      '<svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><span>QR</span>';
+    qr.addEventListener("click", () => openQr(site));
+
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "button row-action delete";
@@ -259,7 +287,7 @@ function renderSites() {
       '<svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg><span>Hapus</span>';
     remove.addEventListener("click", () => openDelete(site));
 
-    actions.append(edit, preview, remove);
+    actions.append(edit, qr, preview, remove);
     actionCell.append(actions);
     tr.append(siteCell, actionCell);
     rows.append(tr);
@@ -632,8 +660,129 @@ async function submitEdit(event) {
 }
 
 function closeDialog(dialog) {
-  if (state.busy) return;
+  if (state.busy && dialog !== el["qr-dialog"]) return;
   dialog.close();
+}
+
+function qrFilename(text) {
+  if (state.qrSiteLabel) return `qr-${state.qrSiteLabel}`;
+  try {
+    const parsed = new URL(text);
+    if (parsed.hostname) return `qr-${parsed.hostname}`;
+  } catch {
+    // Non-URL payloads fall back to the generic filename.
+  }
+  return "qrcode";
+}
+
+function renderQrEmpty(message) {
+  const note = document.createElement("p");
+  note.className = "qr-preview-empty";
+  note.textContent = message;
+  el["qr-preview"].replaceChildren(note);
+  state.qrSvg = "";
+  el["qr-save-svg"].disabled = true;
+  el["qr-save-png"].disabled = true;
+}
+
+function renderQrPreview() {
+  const text = el["qr-text"].value.trim();
+  const caption = el["qr-caption"].value;
+  const shape = el["qr-shape"].value;
+  const bgColor = el["qr-bg"].value;
+  const heartColor = el["qr-fg"].value;
+  const moduleColor = el["qr-module"].value;
+  const textColor = el["qr-caption-color"].value;
+  showFormError("qr", "");
+
+  if (!text) {
+    renderQrEmpty("Masukkan URL atau teks untuk membuat QR Code.");
+    return "";
+  }
+
+  try {
+    const svg = window.qrLove.renderSvg({
+      text,
+      caption,
+      shape,
+      bgColor,
+      heartColor,
+      moduleColor,
+      textColor,
+    });
+    const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
+    el["qr-preview"].replaceChildren(document.importNode(parsed.documentElement, true));
+    state.qrSvg = svg;
+    el["qr-save-svg"].disabled = false;
+    el["qr-save-png"].disabled = false;
+    return svg;
+  } catch (error) {
+    renderQrEmpty("QR Code tidak dapat dibuat.");
+    showFormError("qr", error.message);
+    return "";
+  }
+}
+
+function openQr(site = null) {
+  if (el["qr-dialog"].open) {
+    el["qr-text"].focus();
+    return;
+  }
+  state.qrSiteLabel = site?.label || "";
+  el["qr-text"].value = site
+    ? `https://${site.domain}/`
+    : state.rootDomain
+      ? `https://${state.rootDomain}/`
+      : "";
+  if (!el["qr-caption"].value) el["qr-caption"].value = "SCAN ME";
+  renderQrPreview();
+  el["qr-dialog"].showModal();
+  el["qr-text"].focus();
+  el["qr-text"].select();
+}
+
+function svgToPngDataUrl(svgString, size = 1024) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, size, size);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.onerror = () => reject(new Error("Gagal merender gambar QR PNG."));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`;
+  });
+}
+
+async function saveQr(format) {
+  const svg = state.qrSvg || renderQrPreview();
+  if (!svg) {
+    el["qr-text"].focus();
+    return;
+  }
+  showFormError("qr", "");
+  const filename = qrFilename(el["qr-text"].value.trim());
+  try {
+    const payload =
+      format === "svg"
+        ? { format: "svg", filename, svg }
+        : { format: "png", filename, dataUrl: await svgToPngDataUrl(svg, 1024) };
+    const result = await api.saveQr(payload);
+    if (!result.ok) {
+      showFormError("qr", result.error);
+      showStatusFromError(result.error);
+      return;
+    }
+    if (!result.cancelled) {
+      setStatus(`QR Code disimpan ke ${result.filePath}.`, "success");
+    }
+  } catch (error) {
+    showFormError("qr", error.message);
+    showStatusFromError(error.message);
+  }
 }
 
 function setUpdateButton(label, { disabled = false, tone = "" } = {}) {
@@ -748,12 +897,47 @@ function bindEvents() {
   el.refresh.addEventListener("click", syncRepo);
   el.push.addEventListener("click", pushRepo);
   el["open-add"].addEventListener("click", openAdd);
+  el["open-qr"].addEventListener("click", () => openQr());
   el["git-identity"].addEventListener("click", openGitIdentity);
   el["add-form"].addEventListener("submit", submitAdd);
   el["git-form"].addEventListener("submit", submitGitIdentity);
   el["delete-form"].addEventListener("submit", submitDelete);
   el["edit-form"].addEventListener("submit", submitEdit);
+  el["qr-form"].addEventListener("submit", (event) => event.preventDefault());
   el["delete-confirm"].addEventListener("input", syncDeleteConfirm);
+
+  el["qr-text"].addEventListener("input", () => {
+    state.qrSiteLabel = "";
+    renderQrPreview();
+  });
+  el["qr-caption"].addEventListener("input", renderQrPreview);
+  el["qr-shape"].addEventListener("change", renderQrPreview);
+  for (const [colorId, hexId] of [
+    ["qr-bg", "qr-bg-hex"],
+    ["qr-fg", "qr-fg-hex"],
+    ["qr-module", "qr-module-hex"],
+    ["qr-caption-color", "qr-caption-color-hex"],
+  ]) {
+    const colorInput = el[colorId];
+    const hexInput = el[hexId];
+    colorInput.addEventListener("input", () => {
+      hexInput.value = colorInput.value;
+      renderQrPreview();
+    });
+    hexInput.addEventListener("input", () => {
+      const raw = hexInput.value.trim();
+      const normalized = /^[0-9a-fA-F]{6}$/.test(raw) ? `#${raw}` : raw;
+      if (/^#[0-9a-fA-F]{6}$/.test(normalized)) {
+        colorInput.value = normalized.toLowerCase();
+        renderQrPreview();
+      }
+    });
+    hexInput.addEventListener("blur", () => {
+      hexInput.value = colorInput.value;
+    });
+  }
+  el["qr-save-svg"].addEventListener("click", () => saveQr("svg"));
+  el["qr-save-png"].addEventListener("click", () => saveQr("png"));
 
   for (const id of ["edit-label", "edit-url"]) {
     el[id].addEventListener("input", () => showFormError("edit", ""));
@@ -790,9 +974,15 @@ function bindEvents() {
     });
   }
 
-  for (const dialog of [el["add-dialog"], el["git-dialog"], el["delete-dialog"], el["edit-dialog"]]) {
+  for (const dialog of [
+    el["add-dialog"],
+    el["git-dialog"],
+    el["delete-dialog"],
+    el["edit-dialog"],
+    el["qr-dialog"],
+  ]) {
     dialog.addEventListener("cancel", (event) => {
-      if (state.busy) event.preventDefault();
+      if (state.busy && dialog !== el["qr-dialog"]) event.preventDefault();
     });
     dialog.addEventListener("click", (event) => {
       if (event.target === dialog) closeDialog(dialog);
@@ -845,6 +1035,7 @@ async function init() {
 
   el["add-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
   el["edit-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
+  el["qr-form"].addEventListener("invalid", (event) => event.preventDefault(), true);
   bindEvents();
 
   api.onUpdateState(renderUpdate);

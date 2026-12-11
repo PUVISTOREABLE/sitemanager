@@ -20,6 +20,7 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></symbol>
   <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="M13.5 6.5l3 3"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM19 14h2v2M14 20h2M19 19h2v2h-2"/></symbol>
 </svg>
 
 <div class="app">
@@ -32,6 +33,7 @@
       </p>
     </div>
     <div class="topbar-actions">
+      <button id="open-qr" class="button" type="button">QR Code</button>
       <button id="git-identity" class="button" type="button">Identitas git</button>
       <button id="choose-repo" class="button" type="button">Pilih folder repo</button>
     </div>
@@ -251,6 +253,90 @@
   </form>
 </dialog>
 
+<dialog id="qr-dialog" class="dialog qr-dialog" aria-labelledby="qr-dialog-title">
+  <form id="qr-form" class="form" novalidate>
+    <header class="dialog-head">
+      <h2 id="qr-dialog-title">Buat QR Code</h2>
+      <button class="button icon-button small" type="button" data-close="qr-dialog" title="Tutup">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        <span class="sr-only">Tutup</span>
+      </button>
+    </header>
+
+    <div class="qr-body">
+      <div class="qr-fields">
+        <div class="field">
+          <label for="qr-text">URL atau teks</label>
+          <input id="qr-text" name="text" type="text" autocomplete="off" spellcheck="false" placeholder="https://kopi.puvistoreable.web.id/" required>
+        </div>
+
+        <div class="qr-meta-row">
+          <div class="field">
+            <label for="qr-caption">Teks atas</label>
+            <input id="qr-caption" name="caption" type="text" autocomplete="off" maxlength="32" value="SCAN ME" placeholder="SCAN ME">
+          </div>
+          <div class="field">
+            <label for="qr-shape">Bentuk bingkai</label>
+            <select id="qr-shape" name="shape">
+              <option value="heart" selected>Hati</option>
+              <option value="circle">Lingkaran</option>
+              <option value="square">Kotak membulat</option>
+              <option value="hexagon">Segi enam</option>
+              <option value="diamond">Berlian</option>
+              <option value="star">Bintang</option>
+            </select>
+          </div>
+        </div>
+        <p class="field-hint">Kosongkan teks atas bila tidak ingin ditampilkan.</p>
+
+        <div class="qr-color-row">
+          <div class="field">
+            <label for="qr-bg">Warna latar</label>
+            <div class="color-control">
+              <input id="qr-bg" name="bg" type="color" value="#1c100b">
+              <input id="qr-bg-hex" type="text" value="#1c100b" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Kode hex warna latar">
+            </div>
+          </div>
+          <div class="field">
+            <label for="qr-fg">Warna bingkai</label>
+            <div class="color-control">
+              <input id="qr-fg" name="fg" type="color" value="#ffffff">
+              <input id="qr-fg-hex" type="text" value="#ffffff" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Kode hex warna bingkai">
+            </div>
+          </div>
+          <div class="field">
+            <label for="qr-module">Warna modul QR</label>
+            <div class="color-control">
+              <input id="qr-module" name="module" type="color" value="#1c100b">
+              <input id="qr-module-hex" type="text" value="#1c100b" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Kode hex warna modul QR">
+            </div>
+          </div>
+          <div class="field">
+            <label for="qr-caption-color">Warna teks</label>
+            <div class="color-control">
+              <input id="qr-caption-color" name="captionColor" type="color" value="#ffffff">
+              <input id="qr-caption-color-hex" type="text" value="#ffffff" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Kode hex warna teks">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="qr-stage">
+        <div id="qr-preview" class="qr-preview" role="img" aria-label="Pratinjau QR Code"></div>
+      </div>
+    </div>
+
+    <p id="qr-error" class="form-error" role="alert" hidden></p>
+
+    <footer class="dialog-actions">
+      <button class="button" type="button" data-close="qr-dialog">Tutup</button>
+      <button id="qr-save-svg" class="button" type="button">Simpan SVG</button>
+      <button id="qr-save-png" class="button primary" type="button">Simpan PNG</button>
+    </footer>
+  </form>
+</dialog>
+
+<script src="qr.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

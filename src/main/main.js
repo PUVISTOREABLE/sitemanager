@@ -664,6 +664,53 @@ ipcMain.handle("site:preview", async (event, payload) => {
   }
 });
 
+ipcMain.handle("qr:save", async (event, payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return { ok: false, error: "Jendela utama tidak tersedia." };
+  }
+  const format = payload?.format === "svg" ? "svg" : payload?.format === "png" ? "png" : "";
+  if (!format) {
+    return { ok: false, error: "Format file QR tidak valid." };
+  }
+  const rawName = String(payload?.filename || "qrcode")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const baseName = rawName || "qrcode";
+  const defaultPath = path.join(app.getPath("downloads"), `${baseName}.${format}`);
+  const filters =
+    format === "svg"
+      ? [{ name: "Gambar SVG", extensions: ["svg"] }]
+      : [{ name: "Gambar PNG", extensions: ["png"] }];
+
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    title: "Simpan QR Code",
+    defaultPath,
+    filters,
+  });
+  if (canceled || !filePath) return { ok: true, cancelled: true };
+
+  try {
+    if (format === "svg") {
+      if (typeof payload?.svg !== "string" || !payload.svg.startsWith("<svg")) {
+        return { ok: false, error: "Data SVG tidak valid." };
+      }
+      await fs.promises.writeFile(filePath, payload.svg, "utf8");
+    } else {
+      const dataUrl = String(payload?.dataUrl || "");
+      const prefix = "data:image/png;base64,";
+      if (!dataUrl.startsWith(prefix)) {
+        return { ok: false, error: "Data PNG tidak valid." };
+      }
+      const buffer = Buffer.from(dataUrl.slice(prefix.length), "base64");
+      await fs.promises.writeFile(filePath, buffer);
+    }
+    return { ok: true, filePath };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
 ipcMain.handle("update:state", () => updater.getState());
 
 ipcMain.handle("update:check", () => updater.checkNow());

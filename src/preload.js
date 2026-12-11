@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("siteManager", {
   setGitIdentity: (payload) => ipcRenderer.invoke("git:setIdentity", payload),
   cancel: () => ipcRenderer.invoke("operation:cancel"),
   previewSite: (label) => ipcRenderer.invoke("site:preview", { label }),
+  saveQr: (payload) => ipcRenderer.invoke("qr:save", payload),
   checkForUpdates: () => ipcRenderer.invoke("update:check"),
   installUpdate: () => ipcRenderer.invoke("update:install"),
   getUpdateState: () => ipcRenderer.invoke("update:state"),

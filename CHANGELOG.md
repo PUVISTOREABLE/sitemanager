@@ -3,6 +3,17 @@
 Format mengikuti [Keep a Changelog](https://keepachangelog.com/id/1.1.0/)
 dan [Semantic Versioning](https://semver.org/lang/id/).
 
+## [1.4.0] - 2026-12-11
+
+### Added
+
+- Generator QR Code untuk subdomain situs maupun URL/teks bebas dari bilah
+  atas (`QR Code`) atau tombol `QR` di setiap baris situs.
+- Pilihan 6 bentuk bingkai luar QR Code: Hati, Lingkaran, Kotak membulat,
+  Segi enam, Berlian, dan Bintang beserta teks atas yang dapat diubah.
+- Pengaturan 4 warna independen (latar, bingkai, modul QR, dan teks) lewat
+  color picker atau kode hex, serta ekspor ke file PNG (1024x1024) dan SVG.
+
 ## [1.3.1] - 2026-12-06
 
 ### Added
